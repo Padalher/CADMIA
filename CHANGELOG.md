@@ -6,6 +6,18 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+- **Homonuclear mode in `structure report`.** A single-element cluster (e.g. boron B_n) has no
+  metal-ligand pair, so polyhedra, polyhedra connectivity, cation neighbourhood and rings came
+  out empty. The report now detects the case by itself, states `Analysis mode: homonuclear`
+  (JSON key `mode`), builds each atom's coordination polyhedron (with its CShM) from all its
+  neighbours, searches rings over every bond, and replaces the metal-ligand connectivity
+  sections with a bond-graph summary (bonds, mean CN, atoms per CN; JSON block `bond_graph`).
+  The polyhedron type is the reference shape of lowest CShM (`n/a` when the coordination number
+  has none, e.g. above 7, with a NaN CShM), `angle_dist` and the quadratic elongation are NaN,
+  and a pentagonal pyramid reference (`PPY-5`, the vertex of an icosahedron) is offered for
+  five ligands in this mode only. Heteronuclear reports are unchanged.
+
 ## [0.3.2] — 2026-11-16
 
 ### Added

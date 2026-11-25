@@ -17,8 +17,10 @@ from cadmia.structure.core.config import Config, load_config
 from cadmia.structure.structural.analyzer import StructuralResult
 from cadmia.structure.structural.angles import (angle_statistics, bond_angles,
                                                  bridging_angles)
-from cadmia.structure.structural.morphology import (MAX_RING_SIZE, coordination_outliers, global_shape,
-                                                    metal_ligand_ring_analysis, ring_statistics)
+from cadmia.structure.structural.morphology import (MAX_RING_SIZE, bond_graph_summary,
+                                                    coordination_outliers, global_shape,
+                                                    metal_ligand_ring_analysis, ring_analysis,
+                                                    ring_statistics)
 from cadmia.structure.structural.symmetry import detect_symmetry
 from cadmia.structure.structural.polyhedra import (Polyhedron, analyze_polyhedra,
                                                    cation_neighbors, connectivity_summary,
@@ -156,8 +158,23 @@ def _molecular_weight(result: StructuralResult, config: Config) -> float:
 
 
 def _polyhedra(result: StructuralResult) -> list[Polyhedron]:
-    """Coordination polyhedra (metal centers with >= 3 ligands) for angle reporting."""
+    """Coordination polyhedra (metal centers with >= 3 ligands) for angle reporting.
+
+    A single-element structure has no metal-ligand pair, so every atom with >= 3 bonded
+    neighbors is a center and all of its neighbors are the ligands.
+    """
+    if result.homonuclear:
+        element = [result.structure.atoms[0]]
+        return analyze_polyhedra(result.structure, result, metal_elements=element,
+                                 ligand_elements=element, homonuclear=True)
     return analyze_polyhedra(result.structure, result)
+
+
+def _ring_analysis(result: StructuralResult):
+    """Rings and topology: the metal-ligand subgraph, or every bond for a single element."""
+    if result.homonuclear:
+        return ring_analysis(result.structure, result)
+    return metal_ligand_ring_analysis(result.structure, result)
 
 
 def _connectivity_block(result: StructuralResult, polyhedra=None) -> dict:
@@ -188,16 +205,21 @@ def _symmetry_line(result: StructuralResult) -> str:
 def _structure_blocks(result: StructuralResult) -> dict:
     """The per-structure JSON sections, with every expensive analysis evaluated once."""
     polyhedra = _polyhedra(result)
-    return {
-        "polyhedra": [asdict(poly) for poly in polyhedra],
-        "polyhedra_connectivity": _connectivity_block(result, polyhedra),
-        "cation_neighbors": _cation_neighbor_block(result),
+    blocks = {"polyhedra": [asdict(poly) for poly in polyhedra]}
+    if result.homonuclear:
+        blocks["mode"] = "homonuclear"
+        blocks["bond_graph"] = bond_graph_summary(result)
+    else:
+        blocks["polyhedra_connectivity"] = _connectivity_block(result, polyhedra)
+        blocks["cation_neighbors"] = _cation_neighbor_block(result)
+    blocks.update({
         "bond_angles": _angle_block(result),
         "rings": _ring_block(result),
         "global_shape": asdict(global_shape(result.structure)),
         "symmetry": asdict(detect_symmetry(result.structure.atoms, result.structure.positions)),
         "coordination_outliers": coordination_outliers(result),
-    }
+    })
+    return blocks
 
 
 def _is_metal(result: StructuralResult, index: int) -> bool:
@@ -238,7 +260,7 @@ def _angle_block(result: StructuralResult) -> dict:
 
 def _ring_block(result: StructuralResult) -> dict:
     """Rings of the metal-ligand subgraph, which is where the framework motif lives."""
-    rings, topology = metal_ligand_ring_analysis(result.structure, result)
+    rings, topology = _ring_analysis(result)
     return {"statistics": ring_statistics(rings), "topology": asdict(topology),
             "rings": [asdict(ring) for ring in rings]}
 
@@ -463,7 +485,7 @@ def _cation_neighbor_rows(result: StructuralResult) -> list[dict]:
 
 def _ring_rows(result: StructuralResult) -> list[dict]:
     structure_id = result.structure.structure_id
-    rings, topology = metal_ligand_ring_analysis(result.structure, result)
+    rings, topology = _ring_analysis(result)
     rows = [{
         "record_type": "ring_topology",
         "structure_id": structure_id,
@@ -484,8 +506,9 @@ def _ring_rows(result: StructuralResult) -> list[dict]:
 
 
 def _csv_rows(result: StructuralResult) -> list[dict]:
+    cation_rows = [] if result.homonuclear else _cation_neighbor_rows(result)
     return (_bond_rows(result) + _local_rows(result) + _stat_rows(result)
-            + _polyhedra_rows(result) + _cation_neighbor_rows(result) + _ring_rows(result))
+            + _polyhedra_rows(result) + cation_rows + _ring_rows(result))
 
 
 def _csv_fieldnames() -> list[str]:
@@ -546,6 +569,84 @@ def _csv_fieldnames() -> list[str]:
     ]
 
 
+def _metal_ligand_connectivity_lines(result: StructuralResult, polyhedra: list[Polyhedron]) -> list[str]:
+    """Polyhedra connectivity and cation neighborhood sections (metal-ligand structures)."""
+    lines: list[str] = []
+    links = polyhedra_connectivity(polyhedra, result.structure)
+    lines.extend(["", *_header_block("Polyhedra Connectivity (shared ligands)")])
+    if not polyhedra:
+        lines.append("No polyhedra to connect.")
+    elif not links:
+        lines.append("No two polyhedra share a ligand: every center is isolated.")
+    else:
+        summary = connectivity_summary(links, polyhedra)
+        kinds = summary["by_kind"]
+        lines.append(
+            f"{summary['links']} link(s) between {summary['polyhedra']} polyhedra: "
+            f"{kinds['corner']} corner, {kinds['edge']} edge, {kinds['face']} face."
+        )
+        isolated = summary["isolated_centers"]
+        lines.append("Isolated centers: " + (", ".join(isolated) if isolated else "none"))
+        lines.append("Only metal centers with 3 or more ligands form a polyhedron, so a "
+                     "two-coordinate edge atom is not counted here. Each linked pair, with the "
+                     "mu of its shared ligands, is listed under Cation Neighborhood.")
+
+    bridges, neighborhood = cation_neighbors(result.structure, result)
+    lines.extend(["", *_header_block("Cation Neighborhood (via shared ligand)")])
+    if not neighborhood:
+        lines.append("Fewer than two metal atoms: no metal-metal neighborhood to report.")
+    else:
+        lines.append("Two metals are neighbors when one ligand is bonded to both, under the bond "
+                     "cutoffs above.")
+        lines.append("Means run over ALL centers of the element: an isolated center counts as "
+                     "zero. Use this, not the Hoppe ECN, for metal-metal coordination: ECN has "
+                     "no absolute distance scale and gives a nonzero value to a center that "
+                     "shares no ligand with any metal of that element.")
+        lines.append("")
+        lines.append("Pair       Centers   Mean neighbors   Isolated   Mean nearest d(M-M)")
+        for pair, row in neighborhood.items():
+            lines.append(
+                f"{pair:<11}{row['centers']:<10}{row['mean_neighbors']:<17.3f}"
+                f"{str(row['isolated']) + '/' + str(row['centers']):<11}"
+                f"{_distance_rounded(row['mean_nearest_distance'])} A"
+            )
+        lines.append("")
+        lines.append("Center      Pair       Neighbors   Nearest d(M-M)")
+        for pair, row in neighborhood.items():
+            for center in row["per_center"]:
+                lines.append(
+                    f"{center['label']:<12}{pair:<11}{center['neighbors']:<12}"
+                    f"{_distance_rounded(center['nearest_distance'])} A"
+                )
+        lines.append("")
+        if bridges:
+            lines.append("mu = number of metals bonded to the shared ligand. A mu_6 ligand "
+                         "spreads its bond valence over six metals, so each bond to it is "
+                         "weaker than to a mu_2 bridge.")
+            lines.append("")
+            lines.append("Pair              Sharing   d(M-M)   Shared ligands (mu)")
+            for bridge in bridges:
+                pair = f"{bridge.label_a}-{bridge.label_b}"
+                shared = ", ".join(f"{label}(mu{mu})"
+                                   for label, mu in zip(bridge.shared_labels, bridge.shared_mu))
+                lines.append(f"{pair:<18}{bridge.kind:<10}"
+                             f"{_distance_rounded(bridge.distance):<9}{shared}")
+        else:
+            lines.append("No ligand is bonded to two metals.")
+    return lines
+
+
+def _bond_graph_lines(result: StructuralResult) -> list[str]:
+    """Connectivity section of a single-element structure, from every bond."""
+    summary = bond_graph_summary(result)
+    distribution = ", ".join(f"CN {cn}: {count}" for cn, count in summary["cn_distribution"].items())
+    return [
+        *_header_block("Bond Graph Connectivity (all bonds)"),
+        f"{summary['bonds']} bond(s); mean CN {summary['mean_cn']:.3f}.",
+        "Atoms per CN: " + (distribution or "-"),
+    ]
+
+
 def _text_report_lines(
     result: StructuralResult,
     config: Config,
@@ -571,6 +672,10 @@ def _text_report_lines(
     ]
     metals_present = sorted(set(result.structure.atoms) & set(cfg.metal_elements))
     lines.append(f"Metal elements present: {', '.join(metals_present) if metals_present else '(none)'}")
+    if result.homonuclear:
+        element = result.structure.atoms[0]
+        lines.append(f"Analysis mode: homonuclear ({element} only): polyhedra and rings use "
+                     f"all {element}-{element} bonds.")
     lines.append("Bond cutoffs (max. distance counted as a bond, per pair present):")
     for bond_type in sorted(result.bond_statistics):
         element_i, element_j = bond_type.split("-", 1)
@@ -649,7 +754,8 @@ def _text_report_lines(
     polyhedra = _polyhedra(result)
     lines.extend(["", *_header_block("Coordination Polyhedra (angles and distortion)")])
     if not polyhedra:
-        lines.append("No metal center with 3 or more ligands.")
+        lines.append("No atom with 3 or more bonded neighbors." if result.homonuclear
+                     else "No metal center with 3 or more ligands.")
     else:
         lines.append(
             "Center  CN_L Type                d_mean angle_mean angle_dist  volume  lambda"
@@ -665,67 +771,10 @@ def _text_report_lines(
                 f"{poly.shape:<9}{poly.shape_measure:.2f}"
             )
 
-    links = polyhedra_connectivity(polyhedra, result.structure)
-    lines.extend(["", *_header_block("Polyhedra Connectivity (shared ligands)")])
-    if not polyhedra:
-        lines.append("No polyhedra to connect.")
-    elif not links:
-        lines.append("No two polyhedra share a ligand: every center is isolated.")
+    if result.homonuclear:
+        lines.extend(["", *_bond_graph_lines(result)])
     else:
-        summary = connectivity_summary(links, polyhedra)
-        kinds = summary["by_kind"]
-        lines.append(
-            f"{summary['links']} link(s) between {summary['polyhedra']} polyhedra: "
-            f"{kinds['corner']} corner, {kinds['edge']} edge, {kinds['face']} face."
-        )
-        isolated = summary["isolated_centers"]
-        lines.append("Isolated centers: " + (", ".join(isolated) if isolated else "none"))
-        lines.append("Only metal centers with 3 or more ligands form a polyhedron, so a "
-                     "two-coordinate edge atom is not counted here. Each linked pair, with the "
-                     "mu of its shared ligands, is listed under Cation Neighborhood.")
-
-    bridges, neighborhood = cation_neighbors(result.structure, result)
-    lines.extend(["", *_header_block("Cation Neighborhood (via shared ligand)")])
-    if not neighborhood:
-        lines.append("Fewer than two metal atoms: no metal-metal neighborhood to report.")
-    else:
-        lines.append("Two metals are neighbors when one ligand is bonded to both, under the bond "
-                     "cutoffs above.")
-        lines.append("Means run over ALL centers of the element: an isolated center counts as "
-                     "zero. Use this, not the Hoppe ECN, for metal-metal coordination: ECN has "
-                     "no absolute distance scale and gives a nonzero value to a center that "
-                     "shares no ligand with any metal of that element.")
-        lines.append("")
-        lines.append("Pair       Centers   Mean neighbors   Isolated   Mean nearest d(M-M)")
-        for pair, row in neighborhood.items():
-            lines.append(
-                f"{pair:<11}{row['centers']:<10}{row['mean_neighbors']:<17.3f}"
-                f"{str(row['isolated']) + '/' + str(row['centers']):<11}"
-                f"{_distance_rounded(row['mean_nearest_distance'])} A"
-            )
-        lines.append("")
-        lines.append("Center      Pair       Neighbors   Nearest d(M-M)")
-        for pair, row in neighborhood.items():
-            for center in row["per_center"]:
-                lines.append(
-                    f"{center['label']:<12}{pair:<11}{center['neighbors']:<12}"
-                    f"{_distance_rounded(center['nearest_distance'])} A"
-                )
-        lines.append("")
-        if bridges:
-            lines.append("mu = number of metals bonded to the shared ligand. A mu_6 ligand "
-                         "spreads its bond valence over six metals, so each bond to it is "
-                         "weaker than to a mu_2 bridge.")
-            lines.append("")
-            lines.append("Pair              Sharing   d(M-M)   Shared ligands (mu)")
-            for bridge in bridges:
-                pair = f"{bridge.label_a}-{bridge.label_b}"
-                shared = ", ".join(f"{label}(mu{mu})"
-                                   for label, mu in zip(bridge.shared_labels, bridge.shared_mu))
-                lines.append(f"{pair:<18}{bridge.kind:<10}"
-                             f"{_distance_rounded(bridge.distance):<9}{shared}")
-        else:
-            lines.append("No ligand is bonded to two metals.")
+        lines.extend(_metal_ligand_connectivity_lines(result, polyhedra))
 
     angles = bond_angles(result.structure, result)
     lines.extend(["", *_header_block("Bond Angles by Element Triplet")])
@@ -746,9 +795,9 @@ def _text_report_lines(
                 f"{_number(values['max']):<9}{values['n_trans']:<8}"
                 f"{_number(values['mean_trans'])}"
             )
-        contacts = sum(1 for item in angles
-                       if _is_metal(result, item.left_index)
-                       and _is_metal(result, item.vertex_index))
+        contacts = 0 if result.homonuclear else sum(
+            1 for item in angles
+            if _is_metal(result, item.left_index) and _is_metal(result, item.vertex_index))
         if contacts:
             lines.append("")
             lines.append(f"{contacts} of these angles have a metal-metal contact as one arm. "
@@ -756,9 +805,9 @@ def _text_report_lines(
             lines.append("count as bonds under the distance cutoffs, but they are not "
                          "coordination angles.")
 
-        bridges = bridging_angles(result.structure, result)
-        lines.append("")
+        bridges = [] if result.homonuclear else bridging_angles(result.structure, result)
         if bridges:
+            lines.append("")
             lines.append(
                 f"Bridging metal-ligand-metal angles ({len(bridges)}): the hinge that lets two "
                 "polyhedra"
@@ -767,11 +816,13 @@ def _text_report_lines(
             for item in sorted(bridges, key=lambda a: a.angle):
                 pair = f"{item.left_label}-{item.vertex_label}-{item.right_label}"
                 lines.append(f"  {pair:<24}{item.angle:.1f}")
-        else:
+        elif not result.homonuclear:
+            lines.append("")
             lines.append("No ligand bridges two metals.")
 
-    rings, topology = metal_ligand_ring_analysis(result.structure, result)
-    lines.extend(["", *_header_block("Rings (metal-ligand subgraph)")])
+    rings, topology = _ring_analysis(result)
+    lines.extend(["", *_header_block("Rings (all bonds)" if result.homonuclear
+                                     else "Rings (metal-ligand subgraph)")])
     completeness = ("complete" if topology.is_complete else
                     f"INCOMPLETE — rings longer than {MAX_RING_SIZE} atoms are not searched")
     lines.append(
@@ -781,13 +832,16 @@ def _text_report_lines(
         f"{topology.rank} ({completeness})."
     )
     if not rings:
-        lines.append("The metal-ligand subgraph closes no ring.")
+        lines.append("The bond graph closes no ring." if result.homonuclear
+                     else "The metal-ligand subgraph closes no ring.")
     else:
         stats = ring_statistics(rings)
         by_size = ", ".join(f"{count} of size {size}" for size, count in stats["by_size"].items())
         lines.append(f"{stats['total']} ring(s): {by_size}.")
-        by_mr = ", ".join(f"{size // 2}-MR: {count}" for size, count in stats["by_size"].items())
-        lines.append(f"By metal atoms per ring (n-MR, n = size/2): {by_mr}.")
+        if not result.homonuclear:
+            by_mr = ", ".join(f"{size // 2}-MR: {count}"
+                              for size, count in stats["by_size"].items())
+            lines.append(f"By metal atoms per ring (n-MR, n = size/2): {by_mr}.")
         composition = ", ".join(f"{name} x{count}"
                                 for name, count in stats["by_composition"].items())
         lines.append(f"Compositions: {composition}")

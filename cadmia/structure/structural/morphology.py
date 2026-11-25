@@ -345,6 +345,19 @@ def metal_ligand_rings(structure: Structure, result: StructuralResult,
     return rings
 
 
+def bond_graph_summary(result: StructuralResult) -> Dict[str, object]:
+    """Bond count, mean CN and how many atoms have each CN, over every detected bond."""
+    cns = [descriptor.cn for descriptor in result.local_descriptors]
+    distribution: Dict[int, int] = {}
+    for cn in cns:
+        distribution[cn] = distribution.get(cn, 0) + 1
+    return {
+        "bonds": len(result.bonds),
+        "mean_cn": float(np.mean(cns)) if cns else 0.0,
+        "cn_distribution": dict(sorted(distribution.items())),
+    }
+
+
 def ring_statistics(rings: List[Ring]) -> Dict[str, object]:
     """How many rings of each size and of each composition."""
     by_size: Dict[int, int] = {}

@@ -61,6 +61,14 @@ class StructuralResult:
     local_environment_statistics: Dict
     metal_elements: List[str] = field(default_factory=list)
 
+    @property
+    def homonuclear(self) -> bool:
+        """True when the structure has a single element: there is no metal-ligand pair to read.
+
+        Reports then build polyhedra and rings from every bond instead of the metal-ligand ones.
+        """
+        return len(set(self.structure.atoms)) == 1
+
 
 def _as_config(config: Optional[Config]) -> Config:
     if config is None:

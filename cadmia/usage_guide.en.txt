@@ -1479,6 +1479,17 @@ In TXT it reports
 the raw ECN and the presentation column ECN_1d (one decimal, Decimal ROUND_HALF_UP:
 2.985 → 3.0). Missing values in ECN tables are kept as NaN, never as zero.
 
+HOMONUCLEAR MODE. A cluster of a single element (e.g. B_n) has no metal-ligand pair:
+the report detects it by itself, says so ("Analysis mode: homonuclear", JSON key
+"mode") and uses every A-A bond: the polyhedron of each atom with CN≥3 takes all its
+neighbours (with its CShM) and rings are searched over all bonds. It replaces polyhedra
+connectivity and the cation neighbourhood with "Bond Graph Connectivity" (bonds, mean
+CN, atoms per CN; JSON block "bond_graph"). The indices with a tabulated ideal
+(angle_dist, λ) do not apply: in this mode the type is the shape of lowest CShM (including
+PPY-5, the pentagonal pyramid of an icosahedron vertex, only here; "n/a" when the CN has no
+reference shapes, e.g. CN>7, with a NaN CShM) and angle_dist and λ are NaN. angle_mean averages all
+ligand-centre-ligand angles.
+
 12.2 Compare structures
 .......................
 

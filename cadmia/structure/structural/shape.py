@@ -100,6 +100,24 @@ _SHAPES: Dict[int, Dict[str, np.ndarray]] = {
 }
 
 
+_PENTAGONAL_PYRAMID_COS = sqrt(1.0 - 1.0 / (4.0 * np.sin(np.pi / 5.0) ** 2))
+_PENTAGONAL_PYRAMID = np.column_stack((
+    np.sqrt(1.0 - _PENTAGONAL_PYRAMID_COS ** 2) * _ring(5)[:, :2],
+    np.full(5, _PENTAGONAL_PYRAMID_COS),
+))
+
+_HOMONUCLEAR_SHAPES: Dict[int, Dict[str, np.ndarray]] = {
+    5: {"PPY-5": _PENTAGONAL_PYRAMID},
+}
+"""References added only for single-element clusters, where they are the natural shapes.
+
+PPY-5 is the vertex figure of the icosahedron: five ligands on a pentagon whose edge equals
+the centre-ligand distance, the apex being the centre. It is kept out of ``_SHAPES`` because a
+heteronuclear centre scored against it could change its closest shape, and with it a number in
+a report that was already published. Boron clusters are built from exactly this environment.
+"""
+
+
 @dataclass
 class ShapeMeasure:
     """The CShM of one centre against every reference shape of its coordination number.
@@ -165,15 +183,18 @@ def continuous_shape_measure(center: Sequence[float],
 
 
 def shape_measures(center: Sequence[float], ligands: np.ndarray,
-                   center_index: int = -1) -> Optional[ShapeMeasure]:
+                   center_index: int = -1, homonuclear: bool = False) -> Optional[ShapeMeasure]:
     """All CShM of one centre against the references of its coordination number.
 
     Returns None when no reference set is defined for that coordination number, which is the
     honest answer: unlike the tabulated indices, a defined shape never yields NaN.
+    ``homonuclear`` adds the references of ``_HOMONUCLEAR_SHAPES`` to the standard ones.
     """
     ligands = np.asarray(ligands, dtype=float)
     cn = len(ligands)
     references = _SHAPES.get(cn)
+    if references and homonuclear:
+        references = {**references, **_HOMONUCLEAR_SHAPES.get(cn, {})}
     if not references or cn > MAX_LIGANDS:
         return None
 

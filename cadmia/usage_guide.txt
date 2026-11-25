@@ -1502,6 +1502,18 @@ En TXT se reporta el ECN crudo y la columna de presentación ECN_1d (un
 decimal, Decimal ROUND_HALF_UP: 2.985 → 3.0). Los valores ausentes en tablas
 ECN se mantienen como NaN, nunca como cero.
 
+MODO HOMONUCLEAR. Si el cúmulo tiene un solo elemento (p. ej. B_n) no hay par
+metal-ligando: el reporte lo detecta solo, lo declara ("Analysis mode:
+homonuclear", clave JSON "mode") y toma todos los enlaces A-A: el poliedro de
+cada átomo con CN≥3 usa todos sus vecinos (con su CShM) y los anillos se buscan
+sobre todos los enlaces. Sustituye a la conectividad entre poliedros y a la
+vecindad catiónica por "Bond Graph Connectivity" (enlaces, CN medio, átomos por
+CN; bloque JSON "bond_graph"). Los índices con ideal tabulado (angle_dist, λ)
+no aplican: en este modo el tipo es la forma de menor CShM (incluye PPY-5, la pirámide
+pentagonal del vértice de un icosaedro, solo aquí; "n/a" si el CN no tiene formas de
+referencia, p. ej. CN>7, con CShM NaN) y angle_dist y λ salen NaN. angle_mean promedia todos
+los ángulos ligando-centro-ligando.
+
 ATENCIÓN a dos columnas que parecen la misma y no lo son. CN cuenta TODOS los
 vecinos, metales incluidos. CN_L, en la tabla de poliedros, cuenta sólo los
 ligandos: un poliedro de coordinación es metal-ligando por definición, así que un

@@ -281,8 +281,17 @@ def compute_polyhedron(
     center_idx: int,
     neighbor_indices: List[int],
     structure: Structure,
+    homonuclear: bool = False,
 ) -> Polyhedron:
-    """Calculate geometric descriptors for one coordination polyhedron."""
+    """Calculate geometric descriptors for one coordination polyhedron.
+
+    ``homonuclear`` is for single-element clusters, where the tabulated types of
+    ``classify_polyhedron`` do not apply: the type is then the reference shape of lowest CShM
+    (``n/a`` when the coordination number has none). Neither name is a key of the tables behind
+    ``angle_variance`` and ``quadratic_elongation``, so ``angle_distortion`` and
+    ``quadratic_elongation`` are NaN, and ``mean_angle`` averages every ligand-centre-ligand
+    angle.
+    """
     if not neighbor_indices:
         raise ValueError("At least one neighbor is required.")
 
@@ -301,7 +310,12 @@ def compute_polyhedron(
 
     cn = len(neighbor_indices)
     angle_values = _angles(center, ligand_positions)
-    polyhedron_type = classify_polyhedron(cn, angle_values)
+    shape = shape_measures(center, ligand_positions, center_index=center_idx,
+                           homonuclear=homonuclear)
+    if homonuclear:
+        polyhedron_type = shape.best_shape if shape else "n/a"
+    else:
+        polyhedron_type = classify_polyhedron(cn, angle_values)
     cis = _cis_angles(angle_values, polyhedron_type)
     mean_angle = float(cis.mean()) if cis.size else 0.0
     angle_distortion = angle_variance(angle_values, polyhedron_type)
@@ -310,8 +324,6 @@ def compute_polyhedron(
 
     neighbor_elements = sorted({structure.atoms[index] for index in neighbor_indices})
     neighbor_element = neighbor_elements[0] if len(neighbor_elements) == 1 else "mixed"
-
-    shape = shape_measures(center, ligand_positions, center_index=center_idx)
 
     return Polyhedron(
         center_index=center_idx,
@@ -341,8 +353,11 @@ def analyze_polyhedra(
     result: StructuralResult,
     metal_elements: Optional[List[str]] = None,
     ligand_elements: Optional[List[str]] = None,
+    homonuclear: bool = False,
 ) -> List[Polyhedron]:
-    """Analyze coordination polyhedra for metal centers with at least 3 ligands."""
+    """Analyze coordination polyhedra for metal centers with at least 3 ligands.
+
+    ``homonuclear`` is passed on to ``compute_polyhedron``."""
     if metal_elements is None:
         metal_elements = result.metal_elements or load_config().metal_elements
     metal_set = set(metal_elements)
@@ -384,7 +399,8 @@ def analyze_polyhedra(
         unique_neighbors = sorted(set(neighbor_indices))
         if len(unique_neighbors) < 3:
             continue
-        polyhedra.append(compute_polyhedron(center_idx, unique_neighbors, structure))
+        polyhedra.append(compute_polyhedron(center_idx, unique_neighbors, structure,
+                                            homonuclear=homonuclear))
     return polyhedra
 
 
