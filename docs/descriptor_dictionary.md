@@ -378,7 +378,7 @@ Each `G` is corrected to the rotational symmetry number σ of the geometry itsel
 ### Indicative scale of binding/adsorption energies
 **What it is for.** Placing a value of `|ΔH_ads|` in its physical regime (approximate values, they vary with the system):
 
-| Regime | `|ΔH_ads|` approx. | Nature |
+| Regime | \|ΔH_ads\| approx. | Nature |
 |---|---|---|
 | van der Waals / physisorption | < ~10 kcal/mol (< ~0.4 eV) | no chemical bond; reversible |
 | hydrogen bond | ~3–15 kcal/mol | electrostatic/partly covalent |
