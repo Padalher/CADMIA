@@ -4,9 +4,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import List, Tuple
 
+from cadmia.calculators.methods import is_composite, resolve_dispersion
+from cadmia.calculators.solvents import VALID_SOLVATION, canonical_solvent
+
 
 _VALID_TASKS = {"sp", "opt", "freq", "opt+freq", "opt_tight", "opt_tight+freq"}
-_VALID_DISPERSIONS = {"d3bj", "d4", "none", ""}
+_VALID_DISPERSIONS = {"auto", "d3bj", "d4", "none", ""}
 
 
 @dataclass
@@ -17,9 +20,12 @@ class CalcParams:
     ----------
     functional         : DFT functional keyword (e.g. "PBE0", "B3LYP", "wB97X-D3").
     basis              : Basis set name (e.g. "def2-TZVP", "6-311+G(d,p)").
-    dispersion         : Empirical dispersion — "d4" (default), "d3bj", or "none".
-                         D4's charge-dependent C6 suits mixed-oxide / charged species;
-                         ORCA emits it natively (! D4). Override per calculation as needed.
+    dispersion         : Empirical dispersion — "auto" (default), "d4", "d3bj", or "none".
+                         ``auto`` resolves to "none" for functionals that carry their own
+                         dispersion (wB97X-D3…), composite ``-3c`` methods and Minnesota
+                         functionals, and to "d4" otherwise (D4's charge-dependent C6 suits
+                         mixed-oxide / charged species; ORCA emits it natively). An explicit
+                         d4/d3bj on a functional with its own dispersion raises.
     task               : Calculation type — "sp", "opt", "freq", or "opt+freq".
     charge             : Total molecular charge.
     multiplicity       : Spin multiplicity (2S+1) used when auto_multiplicity is False.
@@ -45,6 +51,10 @@ class CalcParams:
                          provisional energy, and they are precisely the low-energy ones.
                          >0 writes ORCA ``%geom MaxIter N end`` / Gaussian
                          ``Opt=(MaxCycles=N)``. Ignored when the task has no optimization.
+    solvent            : Implicit solvent (canonical key or alias, see
+                         cadmia.calculators.solvents); "" = gas phase.
+    solvation          : Implicit-solvation model, "smd" or "cpcm"; empty with a solvent
+                         means "smd". Setting it without a solvent raises.
     chelpg_fine        : When True, ORCA emits a fine ``%chelpg`` block (GRID 0.20, RMAX 3.50,
                          VDWRADII COSMO, DIPOLE FALSE); only meaningful when the CHELPG keyword
                          is requested. ORCA-only (ignored for Gaussian).
@@ -52,7 +62,7 @@ class CalcParams:
 
     functional:      str  = "PBE0"
     basis:           str  = "def2-TZVP"
-    dispersion:      str  = "d4"
+    dispersion:      str  = "auto"
     task:            str  = "opt"
     charge:          int  = 0
     multiplicity:    int  = 1
@@ -66,6 +76,8 @@ class CalcParams:
     scf_maxiter:     int  = 0
     geom_maxiter:    int  = 0
     chelpg_fine:     bool = False
+    solvent:         str  = ""
+    solvation:       str  = ""
 
     def __post_init__(self) -> None:
         self.dispersion = self.dispersion.lower()
@@ -74,6 +86,17 @@ class CalcParams:
             raise ValueError(f"task must be one of {_VALID_TASKS}, got '{self.task}'")
         if self.dispersion not in _VALID_DISPERSIONS:
             raise ValueError(f"dispersion must be one of {_VALID_DISPERSIONS}, got '{self.dispersion}'")
+        self.dispersion = resolve_dispersion(self.functional, self.dispersion)
+        if is_composite(self.functional):
+            self.basis = ""
+        self.solvation = self.solvation.lower()
+        if self.solvent:
+            self.solvent = canonical_solvent(self.solvent)
+            self.solvation = self.solvation or "smd"
+        elif self.solvation:
+            raise ValueError("solvation requires a solvent (--solvent).")
+        if self.solvation and self.solvation not in VALID_SOLVATION:
+            raise ValueError(f"solvation must be one of {VALID_SOLVATION}, got '{self.solvation}'")
         if self.multiplicity < 1:
             raise ValueError(f"multiplicity must be >= 1, got {self.multiplicity}")
         if self.scf_maxiter < 0:

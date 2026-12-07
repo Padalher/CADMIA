@@ -16,6 +16,7 @@ from dataclasses import dataclass, replace
 from typing import Dict, Tuple
 
 from cadmia.calculators.params import CalcParams
+from cadmia.calculators.methods import is_composite
 
 
 @dataclass(frozen=True)
@@ -110,8 +111,11 @@ def apply_preset(params: CalcParams, name: str, *, engine: str = "orca") -> Calc
         return replace(params, extra_gaussian=" ".join(kept + [pop_kw]).strip())
 
     flags = tuple(dict.fromkeys(params.orca_output_flags + preset.orca_print_flags))
+    keywords = preset.orca_simple_keywords
+    if is_composite(params.functional):
+        keywords = tuple(kw for kw in keywords if kw.lower() not in {"rijcosx", "def2/j", "defgrid3"})
     return replace(
         params,
         orca_output_flags=flags,
-        extra_orca=_merge_keywords(params.extra_orca, preset.orca_simple_keywords),
+        extra_orca=_merge_keywords(params.extra_orca, keywords),
     )

@@ -816,9 +816,24 @@ cualquier otro eje, una bandera explícita SOBRESCRIBE el valor de la etapa
 se aplica a TODO el lote. --overwrite regenera inputs ya escritos.
 
 Dispersión por defecto = D4 [1] (ORCA emite `! D4`); cámbiala con --dispersion
-d3bj|none (D3 con amortiguamiento de Becke-Johnson [2, 3]). Para termoquímica de
-adsorción (ΔG/ΔH, sección 8) usa la etapa `freq` o `opt+freq` en el aducto, el
-cúmulo y la sonda libre.
+d3bj|none (D3 con amortiguamiento de Becke-Johnson [2, 3]). El valor `auto` (por
+defecto) es D4 salvo que el funcional ya lleve su dispersión (wB97X-D3, wB97X-V,
+wB97M-V…), sea un compuesto -3c (r2SCAN-3c, B97-3c…; ORCA lo escribe sin base ni
+dispersión, Gaussian 16 no lo tiene) o de Minnesota (M06-2X, M06, M06-L, MN15): ahí es
+`none`. La lista es cerrada: con otro funcional que ya traiga dispersión, pasa
+`--dispersion none`. Pedir d4/d3bj con un funcional que ya la incluye es un error (doble
+corrección). Para termoquímica de adsorción (ΔG/ΔH, sección 8) usa la etapa
+`freq` o `opt+freq` en el aducto, el cúmulo y la sonda libre.
+
+Solvente implícito: `--solvent NOMBRE` (water, acetonitrile, dmf, dmso, methanol,
+ethanol, thf, dichloromethane, chloroform, toluene, benzene, acetone, hexane) y
+`--solvation smd|cpcm` (def.: smd) en `prepare`, `run`, `pipeline` y
+`benchmark generate`. ORCA escribe `CPCM(solvente)` y, para SMD, el bloque
+`%cpcm` con `smd true`; Gaussian escribe `SCRF=(SMD,Solvent=...)`. La revisión de
+nivel de analyze/stability/bde avisa si se mezclan especies en gas y en solución
+(o con distinto funcional). El CPCM de ORCA y el de Gaussian usan cavidades
+distintas: para comparar energías en solución entre motores, SMD es más
+comparable. El solvente aún no se guarda en la base de datos del proyecto.
 
 7.0b Salidas de análisis: la etapa y --preset
 .............................................
@@ -1848,7 +1863,7 @@ rotación casi libres cuyo paso nunca alcanza la tolerancia de desplazamiento, y
 la optimización se agota sin converger.
 
 Para una corrida más rápida y suelta, --task opt --preset analysis. El nivel de teoría
-es --functional/--basis/--dispersion (por defecto PBE0/def2-TZVP/D4). Nota: el
+es --functional/--basis/--dispersion (por defecto PBE0/def2-TZVP/auto = D4). Nota: el
 Orchestrator NO incluye el embudo de cribado (prescreen/rank) ni engancha
 electrónica/estructura; para eso, la versión por pasos (16.1).
 

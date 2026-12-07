@@ -405,6 +405,8 @@ def run_pipeline(
     if resume and manifest_path.exists():
         state = PipelineState.load(manifest_path)
         saved = state.inputs.get("params")
+        if saved:
+            saved = {**_params_record(CalcParams()), **saved}
         has_calcs = has_calcs or state.stages["run"].status in (DONE, FAILED)
         if saved and not params_explicit:
             known = {f.name for f in fields(CalcParams)}

@@ -932,6 +932,15 @@ def _parse_mult(value):
     return m, False
 
 
+def _calc_params(**kwargs):
+    """Build a ``CalcParams``, turning its validation errors into clean usage errors."""
+    from cadmia.calculators.params import CalcParams
+    try:
+        return CalcParams(**kwargs)
+    except ValueError as exc:
+        raise click.UsageError(str(exc))
+
+
 @main.command("run")
 @click.option("--jobs", "jobs_source", required=True, type=click.Path(exists=True),
               help="Input file (.gjf/.inp), an .xyz, or a directory of them "
@@ -945,9 +954,15 @@ def _parse_mult(value):
 @click.option("--functional", default="PBE0", show_default=True,
               help="DFT functional written into the generated inputs.")
 @click.option("--basis", default="def2-TZVP", show_default=True, help="Basis set.")
-@click.option("--dispersion", type=click.Choice(["d3bj", "d4", "none"]),
-              default="d4", show_default=True,
-              help="Dispersion correction. d4 depends on the atomic charges, d3bj does not.")
+@click.option("--dispersion", type=click.Choice(["auto", "d3bj", "d4", "none"]),
+              default="auto", show_default=True,
+              help="Dispersion correction. auto = d4 (depends on the atomic charges) unless "
+                   "the functional carries its own dispersion (wB97X-D3, -3c composites, "
+                   "Minnesota), then none. d3bj does not depend on the charges.")
+@click.option("--solvent", default="", help="Implicit solvent (e.g. water, acetonitrile, "
+              "dmf, dmso, methanol, thf); default: gas phase.")
+@click.option("--solvation", type=click.Choice(["smd", "cpcm"]), default=None,
+              help="Implicit-solvation model (default smd when --solvent is given).")
 @click.option("--charge", default=0, show_default=True, help="Total charge of the system.")
 @click.option("--mult", "multiplicity", default="auto", show_default=True,
               help="Spin multiplicity (2S+1), or 'auto' to derive it from the electron count.")
@@ -975,7 +990,7 @@ def _parse_mult(value):
 @click.option("--overwrite", is_flag=True,
               help="Recompute every job, ignoring outputs a previous run already finished.")
 def run_command(jobs_source, engine, engine_path, task, functional, basis, dispersion,
-                charge, multiplicity, nprocs, mem_gaussian_gb, mem_orca_mb_core,
+                solvent, solvation, charge, multiplicity, nprocs, mem_gaussian_gb, mem_orca_mb_core,
                 extra_orca, preset, output, timeout_s, use_db, db_path, no_tidy,
                 overwrite) -> None:
     """Build (from .xyz) and RUN DFT jobs sequentially on THIS machine — blocking, no SLURM.
@@ -987,17 +1002,17 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
     stopped (outputs already finished are skipped; --overwrite recomputes them). Use `submit`
     for a SLURM cluster.
     """
-    from cadmia.calculators.params import CalcParams
     from cadmia.calculators.presets import apply_preset
     from cadmia.agents import calculation_agent
     from cadmia.display import print_calculation_result
 
     mult_value, mult_auto = _parse_mult(multiplicity)
-    params = CalcParams(functional=functional, basis=basis, dispersion=dispersion,
-                        task=task, charge=charge, multiplicity=mult_value,
-                        auto_multiplicity=mult_auto,
-                        nprocs=nprocs, mem_gaussian_gb=mem_gaussian_gb,
-                        mem_orca_mb_core=mem_orca_mb_core, extra_orca=extra_orca)
+    params = _calc_params(functional=functional, basis=basis, dispersion=dispersion,
+                          solvent=solvent, solvation=solvation or "",
+                          task=task, charge=charge, multiplicity=mult_value,
+                          auto_multiplicity=mult_auto,
+                          nprocs=nprocs, mem_gaussian_gb=mem_gaussian_gb,
+                          mem_orca_mb_core=mem_orca_mb_core, extra_orca=extra_orca)
     params = apply_preset(params, preset, engine=(engine or "orca"))
     result = calculation_agent.run_local(
         jobs_source, params, engine=engine, output_dir=output,
@@ -1034,9 +1049,15 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
               help="DFT functional (overrides the stage).")
 @click.option("--basis", default="def2-TZVP", show_default=True,
               help="Basis set (overrides the stage; the screen stages default to def2-SVP).")
-@click.option("--dispersion", type=click.Choice(["d3bj", "d4", "none"]),
-              default="d4", show_default=True,
-              help="Dispersion correction. d4 depends on the atomic charges, d3bj does not.")
+@click.option("--dispersion", type=click.Choice(["auto", "d3bj", "d4", "none"]),
+              default="auto", show_default=True,
+              help="Dispersion correction. auto = d4 (depends on the atomic charges) unless "
+                   "the functional carries its own dispersion (wB97X-D3, -3c composites, "
+                   "Minnesota), then none. d3bj does not depend on the charges.")
+@click.option("--solvent", default="", help="Implicit solvent (e.g. water, acetonitrile, "
+              "dmf, dmso, methanol, thf); default: gas phase.")
+@click.option("--solvation", type=click.Choice(["smd", "cpcm"]), default=None,
+              help="Implicit-solvation model (default smd when --solvent is given).")
 @click.option("--charge", default=0, show_default=True, help="Total charge of the system.")
 @click.option("--mult", "multiplicity", default="auto", show_default=True,
               help="Spin multiplicity (2S+1), or 'auto' to derive it from the electron count.")
@@ -1073,7 +1094,7 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
 @click.option("--output", "-o", default=".", type=click.Path(),
               help="Directory for the generated input files.")
 def prepare_command(stage, geometries, engine, functional, basis,
-                    dispersion, charge, multiplicity, mult_anion, mult_cation,
+                    dispersion, solvent, solvation, charge, multiplicity, mult_anion, mult_cation,
                     nprocs, mem_gaussian_gb, mem_orca_mb_core, extra_orca,
                     extra_gaussian, scf_maxiter, geom_maxiter, chelpg_fine, preset,
                     cp_cluster, cp_probe, overwrite,
@@ -1110,7 +1131,6 @@ def prepare_command(stage, geometries, engine, functional, basis,
         cadmia prepare char        finals/*.out     -o inputs/char
         cadmia prepare cdft        cluster.out      -o inputs/cdft
     """
-    from cadmia.calculators.params import CalcParams
     from cadmia.calculators.presets import apply_preset
     from cadmia.calculators.stages import apply_stage, get_stage
     from cadmia.agents import calculation_agent
@@ -1124,13 +1144,14 @@ def prepare_command(stage, geometries, engine, functional, basis,
     basis_explicit = ctx.get_parameter_source("basis") == ParameterSource.COMMANDLINE
 
     mult_value, mult_auto = _parse_mult(multiplicity)
-    params = CalcParams(functional=functional, basis=basis, dispersion=dispersion,
-                        task=get_stage(stage).task, charge=charge, multiplicity=mult_value,
-                        auto_multiplicity=mult_auto,
-                        nprocs=nprocs, mem_gaussian_gb=mem_gaussian_gb,
-                        mem_orca_mb_core=mem_orca_mb_core, extra_orca=extra_orca,
-                        extra_gaussian=extra_gaussian, scf_maxiter=scf_maxiter,
-                        geom_maxiter=geom_maxiter, chelpg_fine=chelpg_fine)
+    params = _calc_params(functional=functional, basis=basis, dispersion=dispersion,
+                          solvent=solvent, solvation=solvation or "",
+                          task=get_stage(stage).task, charge=charge, multiplicity=mult_value,
+                          auto_multiplicity=mult_auto,
+                          nprocs=nprocs, mem_gaussian_gb=mem_gaussian_gb,
+                          mem_orca_mb_core=mem_orca_mb_core, extra_orca=extra_orca,
+                          extra_gaussian=extra_gaussian, scf_maxiter=scf_maxiter,
+                          geom_maxiter=geom_maxiter, chelpg_fine=chelpg_fine)
 
     params, stage_obj = apply_stage(params, stage, engine=engine,
                                     set_preset=preset is None,
@@ -1367,6 +1388,10 @@ def benchmark_group() -> None:
 @click.option("--dispersion", default="d3bj", show_default=True,
               type=click.Choice(["d3bj", "d4", "none"]),
               help="Empirical dispersion correction.")
+@click.option("--solvent", default="", help="Implicit solvent (e.g. water, acetonitrile, "
+              "dmf, dmso, methanol, thf); default: gas phase.")
+@click.option("--solvation", type=click.Choice(["smd", "cpcm"]), default=None,
+              help="Implicit-solvation model (default smd when --solvent is given).")
 @click.option("--task", default="opt", show_default=True,
               type=click.Choice(["sp", "opt", "freq", "opt+freq"]),
               help="Calculation type.")
@@ -1385,20 +1410,23 @@ def benchmark_group() -> None:
 @click.option("--cluster", "cluster_label", default="",
               help="Cluster label override.")
 def benchmark_generate(
-    xyz_path, functional, basis, dispersion, task, charge, multiplicity,
+    xyz_path, functional, basis, dispersion, solvent, solvation, task, charge, multiplicity,
     nprocs, mem_gaussian_gb, mem_orca_mb_core, output, cluster_label,
 ) -> None:
     """Generate Gaussian .gjf and ORCA .inp input files for the same geometry."""
-    from cadmia.calculators.params import CalcParams
     from cadmia.agents import benchmark_agent
 
     mult_value, mult_auto = _parse_mult(multiplicity)
-    params = CalcParams(
-        functional=functional, basis=basis, dispersion=dispersion, task=task,
+    params = _calc_params(
+        functional=functional, basis=basis, dispersion=dispersion,
+        solvent=solvent, solvation=solvation or "", task=task,
         charge=charge, multiplicity=mult_value, auto_multiplicity=mult_auto, nprocs=nprocs,
         mem_gaussian_gb=mem_gaussian_gb, mem_orca_mb_core=mem_orca_mb_core,
     )
-    result = benchmark_agent.generate(xyz_path, params, output, cluster_label)
+    try:
+        result = benchmark_agent.generate(xyz_path, params, output, cluster_label)
+    except ValueError as exc:
+        raise click.UsageError(str(exc))
 
     click.echo(f"Gaussian input: {result.gaussian_input}")
     click.echo(f"ORCA input:     {result.orca_input}")
@@ -1856,9 +1884,15 @@ def bde_command(molecule, fragments, molecule_label, output, no_table) -> None:
 @click.option("--functional", default="PBE0", show_default=True,
               help="DFT functional for every generated input in the run.")
 @click.option("--basis", default="def2-TZVP", show_default=True, help="Basis set.")
-@click.option("--dispersion", type=click.Choice(["d3bj", "d4", "none"]),
-              default="d4", show_default=True,
-              help="Dispersion correction. d4 depends on the atomic charges, d3bj does not.")
+@click.option("--dispersion", type=click.Choice(["auto", "d3bj", "d4", "none"]),
+              default="auto", show_default=True,
+              help="Dispersion correction. auto = d4 (depends on the atomic charges) unless "
+                   "the functional carries its own dispersion (wB97X-D3, -3c composites, "
+                   "Minnesota), then none. d3bj does not depend on the charges.")
+@click.option("--solvent", default="", help="Implicit solvent (e.g. water, acetonitrile, "
+              "dmf, dmso, methanol, thf); default: gas phase.")
+@click.option("--solvation", type=click.Choice(["smd", "cpcm"]), default=None,
+              help="Implicit-solvation model (default smd when --solvent is given).")
 @click.option("--charge", default=0, show_default=True, type=int,
               help="Total charge of the cluster; the adducts add the probe's (0 for every "
                    "built-in probe).")
@@ -1884,8 +1918,8 @@ def bde_command(molecule, fragments, molecule_label, output, no_table) -> None:
                    "working directory is inside one, else ~/.cadmia/cadmia.db).")
 def pipeline_command(
     path_n, path_np1, path_nm1, cluster, probe, references, probe_free,
-    engine, engine_path, task, preset, functional, basis, dispersion, nprocs,
-    mem_orca_mb_core, bsse, latex, timeout_s, until, resume, dry_run,
+    engine, engine_path, task, preset, functional, basis, dispersion, solvent, solvation,
+    nprocs, mem_orca_mb_core, bsse, latex, timeout_s, until, resume, dry_run,
     workdir, use_db, db_path, charge=0,
 ) -> None:
     """Run the full pipeline end to end (Orchestrator Agent): validate → cdft →
@@ -1898,7 +1932,6 @@ def pipeline_command(
     """
     from cadmia.agents import orchestrator
     from cadmia.agents import geometry_agent
-    from cadmia.calculators.params import CalcParams
 
     if not resume and not all([path_n, path_np1, path_nm1]):
         raise click.UsageError("--n, --np1 and --nm1 are required unless --resume is used.")
@@ -1912,9 +1945,10 @@ def pipeline_command(
         )
 
     from cadmia.calculators.presets import apply_preset
-    params = CalcParams(functional=functional, basis=basis, dispersion=dispersion,
-                        task=task, nprocs=nprocs, mem_orca_mb_core=mem_orca_mb_core,
-                        charge=charge, auto_multiplicity=True)
+    params = _calc_params(functional=functional, basis=basis, dispersion=dispersion,
+                          solvent=solvent, solvation=solvation or "",
+                          task=task, nprocs=nprocs, mem_orca_mb_core=mem_orca_mb_core,
+                          charge=charge, auto_multiplicity=True)
     if engine is None:
         manifest = Path(workdir) / "pipeline.json"
         n_out = path_n or (orchestrator.PipelineState.load(manifest).inputs["n"]
@@ -1925,7 +1959,8 @@ def pipeline_command(
     def on_event(stage: str, msg: str) -> None:
         click.echo(f"  [{stage:<9}] {msg}")
 
-    level_options = ("task", "preset", "functional", "basis", "dispersion", "charge")
+    level_options = ("task", "preset", "functional", "basis", "dispersion", "solvent",
+                    "solvation", "charge")
     cli_ctx = click.get_current_context()
     explicit = any(cli_ctx.get_parameter_source(o) == click.core.ParameterSource.COMMANDLINE
                    for o in level_options)

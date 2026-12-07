@@ -4,7 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List, Tuple
 
+from cadmia.calculators.methods import gaussian_unavailable
 from cadmia.calculators.params import CalcParams, resolve_multiplicity
+from cadmia.calculators.solvents import gaussian_solvent
 
 _DISPERSION_KW = {
     "d3bj": "EmpiricalDispersion=GD3BJ",
@@ -35,6 +37,7 @@ _GAUSSIAN_NAME = {
     "pbe0":       "PBE1PBE",
     "wb97x-d":    "wB97XD",
     "m06-2x":     "M062X",
+    "b97-d3":     "B97D3",
     "def2-svp":   "Def2SVP",
     "def2-svpp":  "Def2SVPP",
     "def2-tzvp":  "Def2TZVP",
@@ -82,6 +85,10 @@ def write_gjf(
     stem = chk_name or out.stem
     title = title or stem
 
+    unavailable = gaussian_unavailable(params.functional)
+    if unavailable:
+        raise ValueError(unavailable)
+
     disp_kw   = _dispersion_keyword(params.dispersion)
     task_kw   = _TASK_KW.get(params.task, "")
     if params.geom_maxiter > 0 and task_kw.startswith("Opt"):
@@ -94,6 +101,9 @@ def write_gjf(
         route_parts.append(task_kw)
     if disp_kw:
         route_parts.append(disp_kw)
+    if params.solvent:
+        route_parts.append(
+            f"SCRF=({params.solvation.upper()},Solvent={gaussian_solvent(params.solvent)})")
     if params.scf_maxiter > 0:
         route_parts.append(f"SCF=(MaxCycle={params.scf_maxiter})")
     if params.extra_gaussian:

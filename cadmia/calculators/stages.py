@@ -18,6 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import Dict, Tuple
 
+from cadmia.calculators.methods import is_composite
 from cadmia.calculators.params import CalcParams
 from cadmia.calculators.presets import apply_preset, _merge_keywords
 
@@ -113,10 +114,13 @@ def apply_stage(
     updated = replace(params, task=stage.task)
     if set_basis and stage.basis:
         updated = replace(updated, basis=stage.basis)
-    if engine == "orca" and stage.orca_accuracy:
+    accuracy = stage.orca_accuracy
+    if is_composite(updated.functional):
+        accuracy = tuple(kw for kw in accuracy if kw.lower() == "tightscf")
+    if engine == "orca" and accuracy:
         updated = replace(
             updated,
-            extra_orca=_merge_keywords(updated.extra_orca, stage.orca_accuracy),
+            extra_orca=_merge_keywords(updated.extra_orca, accuracy),
         )
     if set_preset:
         updated = apply_preset(updated, stage.preset, engine=engine)

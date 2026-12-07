@@ -7,6 +7,24 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Implicit solvent and a functional registry.** `prepare`, `run`, `pipeline` and
+  `benchmark generate` take `--solvent` (water, acetonitrile, dmf, dmso, methanol, ethanol, thf,
+  dichloromethane, chloroform, toluene, benzene, acetone, hexane, plus aliases) and
+  `--solvation smd|cpcm` (default smd). ORCA gets `CPCM(<solvent>)` plus, for SMD, a `%cpcm`
+  block with `smd true`; Gaussian gets `SCRF=(SMD|CPCM,Solvent=...)`. The solvent is kept in
+  `pipeline.json`. `--dispersion` now defaults to `auto`: D4, except `none` for functionals
+  with their own dispersion (wB97X-D3, wB97X-V, wB97M-V…), `-3c` composites and Minnesota
+  functionals; an explicit `d4`/`d3bj` on those is a double-correction error. Composites are
+  written to ORCA without basis or dispersion, and refused for Gaussian 16 (as are wB97X-D3,
+  wB97X-V and wB97M-V). ORCA gets its own keyword for M06-2X and M06-L (`M062X`, `M06L`) and
+  refuses wB97X-D and MN15, which it lacks. The registry is a closed list: a functional with
+  built-in dispersion that is not in it still gets D4 under `auto`, so pass `--dispersion none`.
+  A `pipeline.json` that saved such a functional with `d4` now stops on resume with the
+  double-correction error. The solvent is not yet stored in the project database.
+- **Level check covers functional and solvent.** `parse_level_of_theory` also returns `functional`
+  (Gaussian aliases mapped to the ORCA name, so PBE0 equals PBE1PBE) and `solvent`
+  (`smd:water`, `cpcm:acetonitrile`, `gas`); `describe_level_mismatch` warns on a difference in
+  either, e.g. gas-phase and SMD species mixed in an adsorption energy.
 - **Homonuclear mode in `structure report`.** A single-element cluster (e.g. boron B_n) has no
   metal-ligand pair, so polyhedra, polyhedra connectivity, cation neighbourhood and rings came
   out empty. The report now detects the case by itself, states `Analysis mode: homonuclear`

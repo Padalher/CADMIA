@@ -329,9 +329,9 @@ def load_electronic(path: "str | Path") -> "tuple[ElectronicState, str]":
 
 _BASIS_ORCA_RE  = re.compile(r"utilizes the basis:\s*(\S+)")
 _BASIS_GAUSS_RE = re.compile(r"Standard basis:\s*(\S+)")
-_GAUSS_DISP_RE  = re.compile(r"EmpiricalDispersion\s*=\s*(\w+)", re.IGNORECASE)
+_GAUSS_DISP_RE  = re.compile(r"EmpiricalDispersion\s*=\s*(GD3BJ|GD3|GD2|PFD)", re.IGNORECASE)
 _ORCA_ECHO_RE   = re.compile(r"^\s*\|\s*\d+>\s*(!.*)$")
-_DISP_TOKEN_RE  = re.compile(r"\b(D2|D3|D3BJ|D3ZERO|D4)\b", re.IGNORECASE)
+_DISP_TOKEN_RE  = re.compile(r"(?<![\w-])(D2|D3|D3BJ|D3ZERO|D4)\b", re.IGNORECASE)
 _GAUSS_ROUTE_RE = re.compile(r"^\s*#", re.MULTILINE)
 
 
@@ -340,43 +340,151 @@ def _norm_level(token: Optional[str]) -> Optional[str]:
     return re.sub(r"[^a-z0-9]", "", token.lower()) if token else None
 
 
-def parse_level_of_theory(path: "str | Path") -> "dict[str, Optional[str]]":
-    """Best-effort ``{basis, dispersion}`` signature echoed by an ORCA/Gaussian output.
+_FUNCTIONAL_ALIAS = {"pbe1pbe": "pbe0", "pbepbe": "pbe", "tpsstpss": "tpss"}
+_KNOWN_FUNCTIONALS = frozenset({
+    "pbe0", "pbe", "rpbe", "pbesol", "b3lyp", "blyp", "bp86", "bp", "tpss", "tpssh", "revpbe",
+    "revtpss", "m06", "m06l", "m062x", "mn15", "wb97x", "wb97xd", "wb97xd3", "wb97xd3bj",
+    "wb97xd4", "wb97xv", "wb97mv", "wb97md3bj", "b97d3", "b97mv", "b973c", "r2scan",
+    "r2scan3c", "pbeh3c", "hf3c", "wb97x3c", "camb3lyp", "b2plyp", "pw6b95", "hf",
+})
+_SOLVENT_ALIAS = {
+    "h2o": "water", "mecn": "acetonitrile", "ch3cn": "acetonitrile", "acn": "acetonitrile",
+    "nndimethylformamide": "dmf", "dimethylformamide": "dmf", "dimethylsulfoxide": "dmso",
+    "tetrahydrofuran": "thf", "ch2cl2": "dichloromethane", "dcm": "dichloromethane",
+    "chcl3": "chloroform", "nhexane": "hexane",
+}
+_ORCA_SOLVENT_TOKEN_RE = re.compile(r"\b(CPCM|SMD)\(\s*([^)\s]{1,64})\s*\)", re.IGNORECASE)
+_ORCA_SMD_TRUE_RE = re.compile(r"\bsmd\s+true\b", re.IGNORECASE)
+_ORCA_SMD_SOLVENT_RE = re.compile(r'\bSMDsolvent\s+"?([^"\s]+)"?', re.IGNORECASE)
+_ORCA_ECHO_ANY_RE = re.compile(r"^\s*\|\s*\d+>\s*(.*)$")
+_GAUSS_SCRF_RE = re.compile(r"\bSCRF\s*(?:=\s*)?(?:\(([^)]{0,200})\)|([\w-]{1,64}))", re.IGNORECASE)
+_GAUSS_SOLVENT_RE = re.compile(r"\bsolvent\s*=\s*(N,N-[^,)\s]+|[^,)\s]+)", re.IGNORECASE)
+_GAUSS_SCRF_MODEL_RE = re.compile(r"\b(smd|cpcm|iefpcm|pcm)\b", re.IGNORECASE)
+_ORCA_ANY_SOLVATION_RE = re.compile(r"\b(CPCMC?|SMD|ALPB|DDCOSMO)\b|\bCOSMO\(", re.IGNORECASE)
+_NO_LEVEL = {"basis": None, "dispersion": None, "functional": None, "solvent": None}
 
-    Reads the basis set and dispersion the engine printed — the two components whose mismatch
-    between species silently corrupts a subtracted energy (E_ads, stability). Values are
-    normalized to lowercase alphanumerics so ``def2-TZVP`` and ``def2TZVP`` compare equal and
-    ORCA's ``D3BJ`` matches Gaussian's ``GD3BJ``; a component that cannot be read is ``None``.
-    The functional is deliberately not compared: its name is engine-specific (PBE0 vs
-    PBE1PBE, with R/U prefixes) and a functional mismatch across a triplet is not a realistic
-    failure mode, so including it would only invite false alarms. An unreadable file yields an
-    all-``None`` signature rather than raising: a consistency check must never abort the
-    analysis it is only advising.
+
+def _canonical_functional(token: str, strip_spin_prefix: bool = True) -> str:
+    """Engine-neutral functional name: lowercase alphanumerics, Gaussian aliases mapped to ORCA's.
+
+    A leading ``r``/``u`` (Gaussian's restricted/unrestricted prefix) is dropped only when the
+    full name is unknown and the rest is known, and only when *strip_spin_prefix* is set: in an
+    ORCA ``!`` line ``UHF`` is a keyword, not the unrestricted ``HF`` functional.
+    """
+    name = _norm_level(token) or ""
+    name = _FUNCTIONAL_ALIAS.get(name, name)
+    if strip_spin_prefix and name not in _KNOWN_FUNCTIONALS and name[:1] in ("u", "r"):
+        rest = _FUNCTIONAL_ALIAS.get(name[1:], name[1:])
+        if rest in _KNOWN_FUNCTIONALS:
+            return rest
+    return name
+
+
+def _canonical_solvent(token: str) -> str:
+    name = _norm_level(token) or ""
+    return _SOLVENT_ALIAS.get(name, name)
+
+
+def _gaussian_route(lines: List[str]) -> Optional[str]:
+    """The Gaussian route section (first ``#`` line plus continuation lines up to the next
+    dashed rule or blank line), or ``None`` when the text has no route.
+
+    Gaussian wraps the route at a fixed width in the middle of a word (``o`` / ``utput=wfn``),
+    so the lines are concatenated as printed, without inserting a separator."""
+    for i, line in enumerate(lines):
+        if line.lstrip().startswith("#"):
+            route = [line.lstrip()]
+            for nxt in lines[i + 1:]:
+                if not nxt.strip() or set(nxt.strip()) <= {"-"}:
+                    break
+                route.append(nxt[1:] if nxt.startswith(" ") else nxt)
+            return "".join(route).strip()
+    return None
+
+
+def _orca_solvent(echo_lines: List[str]) -> Optional[str]:
+    text = "\n".join(echo_lines)
+    token = _ORCA_SOLVENT_TOKEN_RE.search(text)
+    explicit = _ORCA_SMD_SOLVENT_RE.search(text)
+    if _ORCA_SMD_TRUE_RE.search(text):
+        solvent = explicit.group(1) if explicit else (token.group(2) if token else None)
+        return f"smd:{_canonical_solvent(solvent)}" if solvent else None
+    if token:
+        return f"{token.group(1).lower()}:{_canonical_solvent(token.group(2))}"
+    return None if _ORCA_ANY_SOLVATION_RE.search(text) else "gas"
+
+
+def _gaussian_solvent(route: str) -> Optional[str]:
+    scrf = _GAUSS_SCRF_RE.search(route)
+    if not scrf:
+        return None if re.search(r"\bSCRF\b", route, re.IGNORECASE) else "gas"
+    body = scrf.group(1) if scrf.group(1) is not None else scrf.group(2)
+    found = _GAUSS_SOLVENT_RE.search(body)
+    solvent = found.group(1) if found else "water"
+    model = _GAUSS_SCRF_MODEL_RE.search(_GAUSS_SOLVENT_RE.sub("", body))
+    name = model.group(1).lower() if model else "pcm"
+    return f"{'pcm' if name == 'iefpcm' else name}:{_canonical_solvent(solvent)}"
+
+
+def parse_level_of_theory(path: "str | Path") -> "dict[str, Optional[str]]":
+    """Best-effort ``{basis, dispersion, functional, solvent}`` signature echoed by an
+    ORCA/Gaussian output.
+
+    Reads what the engine printed — the components whose mismatch between species silently
+    corrupts a subtracted energy (E_ads, stability). Values are normalized to lowercase
+    alphanumerics so ``def2-TZVP`` and ``def2TZVP`` compare equal and ORCA's ``D3BJ`` matches
+    Gaussian's ``GD3BJ``. The functional is the ORCA name (Gaussian's ``PBE1PBE`` reads as
+    ``pbe0``), taken from the echoed ``!`` line (first known functional, else its first token)
+    or from what precedes ``/`` in the Gaussian route. The solvent is ``"<model>:<solvent>"``
+    (``smd:water``, ``cpcm:acetonitrile``; Gaussian without an explicit model is ``pcm``) or
+    ``"gas"`` when the echo shows none. A component that cannot be read is ``None``. An
+    unreadable file yields an all-``None`` signature rather than raising: a consistency check
+    must never abort the analysis it is only advising.
     """
     try:
         lines = _read_lines(path)
     except OSError:
-        return {"basis": None, "dispersion": None}
+        return dict(_NO_LEVEL)
     text  = "\n".join(lines)
 
     m = _BASIS_ORCA_RE.search(text) or _BASIS_GAUSS_RE.search(text)
     basis = _norm_level(m.group(1)) if m else None
 
     dispersion: Optional[str] = None
-    gd = _GAUSS_DISP_RE.search(text)
+    functional: Optional[str] = None
+    solvent: Optional[str] = None
+    route = _gaussian_route(lines)
+    gd = _GAUSS_DISP_RE.search(route) if route is not None else _GAUSS_DISP_RE.search(text)
+    echoed = " ".join(mo.group(1) for line in lines
+                      for mo in (_ORCA_ECHO_RE.match(line),) if mo)
     if gd:
         tok = gd.group(1).lower()
         dispersion = tok[1:] if tok.startswith("g") else tok
-    else:
-        echoed = " ".join(mo.group(1) for line in lines
-                          for mo in (_ORCA_ECHO_RE.match(line),) if mo)
-        if echoed:
-            dm = _DISP_TOKEN_RE.search(echoed)
-            dispersion = dm.group(1).lower() if dm else "none"
-        elif _GAUSS_ROUTE_RE.search(text):
-            dispersion = "none"
+    elif echoed:
+        dm = _DISP_TOKEN_RE.search(echoed)
+        dispersion = dm.group(1).lower() if dm else "none"
+    elif route is not None:
+        dispersion = "none"
 
-    return {"basis": basis, "dispersion": dispersion}
+    if echoed:
+        tokens = echoed.replace("!", " ").split()
+        known = [_canonical_functional(t, strip_spin_prefix=False) for t in tokens]
+        functional = next((f for f in known if f in _KNOWN_FUNCTIONALS), None)
+        echo_lines = [mo.group(1) for line in lines
+                      for mo in (_ORCA_ECHO_ANY_RE.match(line),) if mo]
+        solvent = _orca_solvent(echo_lines)
+    elif route is not None:
+        tokens = route.lstrip("#").split()
+        slashed = next((t for t in tokens if "/" in t), None)
+        if slashed:
+            functional = _canonical_functional(slashed.split("/", 1)[0])
+        else:
+            known = [_canonical_functional(t) for t in tokens if "=" not in t]
+            functional = next((f for f in known if f in _KNOWN_FUNCTIONALS), None)
+        solvent = _gaussian_solvent(route)
+
+    return {"basis": basis, "dispersion": dispersion, "functional": functional or None,
+            "solvent": solvent}
 
 
 def engine_keywords(path: "str | Path") -> Optional[str]:
@@ -395,7 +503,7 @@ def engine_keywords(path: "str | Path") -> Optional[str]:
 def describe_level_mismatch(named_paths: "dict[str, str | Path]") -> Optional[str]:
     """Warn if the species in *named_paths* were computed at different levels of theory.
 
-    Compares the basis and dispersion echoed by each output. Returns a one-line warning
+    Compares the basis, dispersion, functional and solvent echoed by each output. Returns a one-line warning
     naming the differing component(s) and species, or ``None`` when they agree — or when a
     component could not be read for *every* species (silence beats a false alarm). Used by
     the analysis/stability/BDE agents, which subtract energies that are only comparable at a
@@ -403,7 +511,7 @@ def describe_level_mismatch(named_paths: "dict[str, str | Path]") -> Optional[st
     """
     levels = {name: parse_level_of_theory(p) for name, p in named_paths.items()}
     parts = []
-    for comp in ("basis", "dispersion"):
+    for comp in ("basis", "dispersion", "functional", "solvent"):
         present = {n: lv[comp] for n, lv in levels.items() if lv.get(comp)}
         if len(present) == len(levels) and len(set(present.values())) > 1:
             detail = ", ".join(f"{n}={v}" for n, v in sorted(present.items()))

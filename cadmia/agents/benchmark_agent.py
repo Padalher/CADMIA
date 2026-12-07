@@ -175,6 +175,8 @@ class BenchmarkResult:
                 "functional":   self.params.functional,
                 "basis":        self.params.basis,
                 "dispersion":   self.params.dispersion,
+                "solvent":      self.params.solvent,
+                "solvation":    self.params.solvation,
                 "task":         self.params.task,
                 "charge":       self.params.charge,
                 "multiplicity": self.params.multiplicity,

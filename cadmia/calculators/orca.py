@@ -4,7 +4,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import List
 
+from cadmia.calculators.methods import orca_name, orca_unavailable
 from cadmia.calculators.params import CalcParams, resolve_multiplicity
+from cadmia.calculators.solvents import orca_solvent
 
 _DISPERSION_KW = {
     "d3bj": "D3BJ",
@@ -45,9 +47,17 @@ def write_inp(
     disp_kw = _DISPERSION_KW.get(params.dispersion, "")
     task_kw = _TASK_KW.get(params.task, "SP")
 
-    simple_parts = [params.functional, params.basis]
+    unavailable = orca_unavailable(params.functional)
+    if unavailable:
+        raise ValueError(unavailable)
+    simple_parts = [orca_name(params.functional)]
+    if params.basis:
+        simple_parts.append(params.basis)
     if disp_kw:
         simple_parts.append(disp_kw)
+    solvent = orca_solvent(params.solvent) if params.solvent else ""
+    if solvent:
+        simple_parts.append(f"CPCM({solvent})")
     simple_parts.append(task_kw)
     if params.extra_orca:
         simple_parts.append(params.extra_orca)
@@ -68,6 +78,9 @@ def write_inp(
 
     if params.geom_maxiter > 0 and "opt" in params.task:
         lines += ["%geom", f"  MaxIter {params.geom_maxiter}", "end"]
+
+    if solvent and params.solvation == "smd":
+        lines += ["%cpcm", "  smd true", f'  SMDsolvent "{solvent}"', "end"]
 
     if params.chelpg_fine and "chelpg" in params.extra_orca.lower():
         lines += [

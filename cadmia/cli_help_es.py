@@ -433,6 +433,10 @@ Opciones principales:
   --engine gaussian|orca  Motor de la etapa run (autodetectado de los outputs si se omite).
   --engine-path RUTA    Directorio de ORCA o binario g16 para la etapa run.
   --task/--functional/--basis/--dispersion   Nivel de teoría de los aductos.
+  --solvent NOMBRE      Solvente implícito (water, acetonitrile, dmf, dmso, methanol,
+                        ethanol, thf, dichloromethane, chloroform, toluene, benzene,
+                        acetone, hexane); sin él, fase gas.
+  --solvation smd|cpcm  Modelo de solvatación (def.: smd si hay --solvent).
   --charge N            Carga total del cúmulo (def.: 0); los aductos suman la de la sonda
                         (0 en todas las sondas incorporadas).
   --nprocs N / --mem-o MB   Recursos por trabajo en la etapa run.
@@ -894,8 +898,15 @@ a TODAS las geometrías del lote — para cargas distintas por archivo, genera p
 Opciones (todas opcionales; sobrescriben la etapa):
   --engine MOTOR        orca | gaussian — motor para el que se escribe el input; ambos
                         salen como .inp (def.: orca).
-  --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/d4;
+  --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/auto;
                         las etapas screen-* usan def2-SVP salvo que pases --basis).
+                        auto = d4, salvo funcionales con dispersión propia (wB97X-D3…),
+                        compuestos -3c (sin base ni dispersión añadidas; solo ORCA) y
+                        Minnesota, donde es none.
+  --solvent NOMBRE      Solvente implícito (water, acetonitrile, dmf, dmso, methanol,
+                        ethanol, thf, dichloromethane, chloroform, toluene, benzene,
+                        acetone, hexane); sin él, fase gas.
+  --solvation smd|cpcm  Modelo de solvatación (def.: smd si hay --solvent).
   --charge N            Carga total (def.: 0).
   --mult auto|N         Multiplicidad: 'auto' (la mult= del comentario del .xyz que escribe
                         geometry; si no hay, por paridad de electrones) o un entero.
@@ -953,7 +964,12 @@ Opciones principales:
                         ORCA paralelo REQUIERE la ruta absoluta — esta opción
                         la resuelve por ti.
   --task TAREA          sp | opt | freq | opt+freq (def.: opt; para .xyz).
-  --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/d4).
+  --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/auto;
+                        auto = d4 salvo funcionales con dispersión propia, -3c y Minnesota).
+  --solvent NOMBRE      Solvente implícito (water, acetonitrile, dmf, dmso, methanol,
+                        ethanol, thf, dichloromethane, chloroform, toluene, benzene,
+                        acetone, hexane); sin él, fase gas.
+  --solvation smd|cpcm  Modelo de solvatación (def.: smd si hay --solvent).
   --charge N            Carga para inputs generados de .xyz.
   --mult auto|N         Multiplicidad: 'auto' (la mult= del comentario del .xyz que escribe
                         geometry; si no hay, por paridad de electrones) o un entero.
@@ -1116,6 +1132,10 @@ Opciones:
   --functional FUNC  Funcional DFT (por defecto: PBE0).
   --basis BASE       Conjunto de base (por defecto: def2-TZVP).
   --dispersion {d3bj,d4,none}   Corrección de dispersión (def.: d3bj).
+  --solvent NOMBRE      Solvente implícito (water, acetonitrile, dmf, dmso, methanol,
+                        ethanol, thf, dichloromethane, chloroform, toluene, benzene,
+                        acetone, hexane); sin él, fase gas.
+  --solvation smd|cpcm  Modelo de solvatación (def.: smd si hay --solvent).
   --task {sp,opt,freq,opt+freq} Tipo de cálculo (def.: opt).
   --charge CARGA     Carga molecular total (def.: 0).
   --mult auto|N      Multiplicidad: 'auto' (la mult= del comentario del .xyz; si no hay, por

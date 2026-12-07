@@ -1,4 +1,6 @@
 """Tests for cadmia.core.electronic_descriptors."""
+from pathlib import Path
+
 import pytest
 
 from cadmia.core.electronic_descriptors import compute_global_descriptors
@@ -448,17 +450,20 @@ def _gauss_lvl(tmp_path, name, route, basis):
 
 def test_level_orca_basis_and_dispersion(tmp_path):
     f = _orca(tmp_path, "n.out", "PBE0 def2-TZVP def2/J D3BJ RIJCOSX", "def2-TZVP")
-    assert parse_level_of_theory(f) == {"basis": "def2tzvp", "dispersion": "d3bj"}
+    assert parse_level_of_theory(f) == {"basis": "def2tzvp", "dispersion": "d3bj",
+                                        "functional": "pbe0", "solvent": "gas"}
 
 
 def test_level_orca_no_dispersion_is_none(tmp_path):
     f = _orca(tmp_path, "n.out", "PBE0 def2-SVP def2/J RIJCOSX", "def2-SVP")
-    assert parse_level_of_theory(f) == {"basis": "def2svp", "dispersion": "none"}
+    assert parse_level_of_theory(f) == {"basis": "def2svp", "dispersion": "none",
+                                        "functional": "pbe0", "solvent": "gas"}
 
 
 def test_level_gaussian_normalizes_gd3_and_basis(tmp_path):
     f = _gauss_lvl(tmp_path, "n.out", "PBE1PBE Def2TZVP EmpiricalDispersion=GD3", "def2TZVP")
-    assert parse_level_of_theory(f) == {"basis": "def2tzvp", "dispersion": "d3"}
+    assert parse_level_of_theory(f) == {"basis": "def2tzvp", "dispersion": "d3",
+                                        "functional": "pbe0", "solvent": "gas"}
 
 
 def test_level_orca_ignores_dispersion_in_citation_banner(tmp_path):
@@ -496,3 +501,146 @@ def test_koopmans_section_flags_cross_spin_quantities_only_in_open_shell():
     assert "cross-spin" not in closed
     assert "HOMO-LUMO gap (cross-spin):" in opened
     assert "(η, S, μ, χ, ω, ω-, ω+) are cross-spin" in opened
+
+
+_ORCA_SMD_HEAD = """\
+|  1> ! PBE0 def2-TZVP D4 CPCM(water) Opt
+|  2> %cpcm
+|  3>   smd true
+|  4>   SMDsolvent "water"
+|  5> end
+|  6> * xyz 0 1
+Your calculation utilizes the basis: def2-TZVP
+"""
+
+
+def test_level_orca_reads_functional_and_gas_from_fixtures():
+    from pathlib import Path
+    fx = Path(__file__).parent.parent / "fixtures" / "1tial_orca"
+    for out in sorted(fx.glob("*.out")):
+        level = parse_level_of_theory(out)
+        assert level["functional"] == "pbe0"
+        assert level["solvent"] == "gas"
+
+
+def test_level_orca_smd_and_cpcm(tmp_path):
+    p = tmp_path / "smd.out"
+    p.write_text(_ORCA_SMD_HEAD)
+    assert parse_level_of_theory(p)["solvent"] == "smd:water"
+    q = tmp_path / "cpcm.out"
+    q.write_text("|  1> ! PBE0 def2-TZVP CPCM(CH2Cl2) Opt\n|  2> * xyz 0 1\n")
+    assert parse_level_of_theory(q)["solvent"] == "cpcm:dichloromethane"
+
+
+def test_level_gaussian_scrf_and_functional(tmp_path):
+    f = _gauss_lvl(tmp_path, "g.out", "PBE1PBE/Def2TZVP Opt SCRF=(SMD,Solvent=Water)", "def2TZVP")
+    level = parse_level_of_theory(f)
+    assert level["solvent"] == "smd:water"
+    assert level["functional"] == "pbe0"
+    g = _gauss_lvl(tmp_path, "g2.out", "wB97XD/Def2TZVP Opt SCRF=(Solvent=Water)", "def2TZVP")
+    assert parse_level_of_theory(g)["solvent"] == "pcm:water"
+    assert parse_level_of_theory(g)["functional"] == "wb97xd"
+
+
+def test_describe_level_mismatch_flags_gas_vs_smd(tmp_path):
+    a = tmp_path / "a.out"
+    a.write_text(_ORCA_SMD_HEAD)
+    b = _orca(tmp_path, "b.out", "PBE0 def2-TZVP D4 Opt", "def2-TZVP")
+    msg = describe_level_mismatch({"solvated": a, "gas": b})
+    assert msg is not None and "solvent" in msg and "smd:water" in msg and "gas" in msg
+
+
+def test_describe_level_mismatch_flags_functional_but_not_pbe0_alias(tmp_path):
+    a = _orca(tmp_path, "a.out", "PBE0 def2-TZVP D3BJ", "def2-TZVP")
+    b = _orca(tmp_path, "b.out", "B3LYP def2-TZVP D3BJ", "def2-TZVP")
+    msg = describe_level_mismatch({"a": a, "b": b})
+    assert msg is not None and "functional" in msg
+    g = _gauss_lvl(tmp_path, "g.out", "PBE1PBE/Def2TZVP EmpiricalDispersion=GD3BJ", "def2TZVP")
+    assert describe_level_mismatch({"orca": a, "g16": g}) is None
+
+
+def test_level_gaussian_route_wrapped_inside_scrf(tmp_path):
+    p = tmp_path / "g.out"
+    p.write_text(" ------\n # PBE1PBE/Def2TZVP Opt SCRF=(SMD,Solvent=Ace\n tonitrile) Freq\n"
+                 " ------\n Standard basis: def2TZVP (5D, 7F)\n")
+    level = parse_level_of_theory(p)
+    assert level["solvent"] == "smd:acetonitrile" and level["functional"] == "pbe0"
+
+
+def test_level_gaussian_scrf_forms(tmp_path):
+    for route, expected in [
+        ("PBE1PBE/Def2TZVP SCRF=SMD", "smd:water"),
+        ("PBE1PBE/Def2TZVP SCRF=PCM", "pcm:water"),
+        ("PBE1PBE/Def2TZVP SCRF=(IEFPCM,Solvent=Methanol)", "pcm:methanol"),
+        ("PBE1PBE/Def2TZVP SCRF=(CPCM,Solvent=N,N-DiMethylFormamide)", "cpcm:dmf"),
+        ("PBE1PBE/Def2TZVP Opt", "gas"),
+    ]:
+        f = tmp_path / "g.out"
+        f.write_text(f" ------\n # {route}\n ------\n Standard basis: def2TZVP (5D, 7F)\n")
+        assert parse_level_of_theory(f)["solvent"] == expected, route
+
+
+def test_level_orca_unreadable_solvation_is_none(tmp_path):
+    f = _orca(tmp_path, "o.out", "PBE0 def2-TZVP CPCM Opt", "def2-TZVP")
+    assert parse_level_of_theory(f)["solvent"] is None
+
+
+def test_level_orca_functional_is_none_without_a_known_one(tmp_path):
+    assert parse_level_of_theory(_orca(tmp_path, "a.out", "UKS X def2-SVP", "def2-SVP"))[
+        "functional"] is None
+    a = parse_level_of_theory(_orca(tmp_path, "b.out", "Opt X def2-SVP", "def2-SVP"))
+    b = parse_level_of_theory(_orca(tmp_path, "c.out", "SP X def2-SVP", "def2-SVP"))
+    assert a["functional"] is None and b["functional"] is None
+    assert describe_level_mismatch({"a": tmp_path / "b.out", "b": tmp_path / "c.out"}) is None
+
+
+def test_level_functional_names_rpbe_pbepbe_and_uhf(tmp_path):
+    f = lambda kw: parse_level_of_theory(_orca(tmp_path, "x.out", kw, "def2-SVP"))["functional"]
+    assert f("RPBE def2-SVP") == "rpbe"
+    assert f("UHF PBE0 def2-SVP") == "pbe0"
+    assert f("PBE def2-SVP") == parse_level_of_theory(
+        _gauss_lvl(tmp_path, "g.out", "PBEPBE/Def2SVP", "def2SVP"))["functional"] == "pbe"
+
+
+def test_level_orca_dispersion_not_read_from_the_functional_name(tmp_path):
+    f = _orca(tmp_path, "w.out", "wB97X-D3 def2-TZVP", "def2-TZVP")
+    assert parse_level_of_theory(f)["dispersion"] == "none"
+    g = _orca(tmp_path, "d.out", "wB97X-D3 def2-TZVP D4", "def2-TZVP")
+    assert parse_level_of_theory(g)["dispersion"] == "d4"
+
+
+def test_gaussian_route_without_slash_reads_the_known_functional():
+    level = parse_level_of_theory(_FIXTURES_CDFT / "N.out")
+    assert level["functional"] == "pbe0"
+    assert level["solvent"] == "gas"
+
+
+def test_gaussian_route_wrapped_inside_dispersion_and_before_a_dash(tmp_path):
+    f = tmp_path / "w.log"
+    f.write_text(" #P PBE1PBE/Def2TZVP Opt EmpiricalDispersion=GD3\n"
+                 " BJ SCRF=(SMD,Solvent=N,N\n -DiMethylFormamide)\n ----------\n")
+    level = parse_level_of_theory(f)
+    assert level["dispersion"] == "d3bj"
+    assert level["solvent"] == "smd:dmf"
+
+
+def test_orca_other_solvation_keywords_are_not_read_as_gas(tmp_path):
+    f = tmp_path / "c.out"
+    f.write_text("|  1> ! PBE0 def2-SVP CPCMC(water)\n")
+    assert parse_level_of_theory(f)["solvent"] != "gas"
+
+
+_FIXTURES_CDFT = Path(__file__).parent.parent / "fixtures" / "1tial_cdft"
+
+
+def test_level_parser_is_linear_on_unclosed_solvation_tokens(tmp_path):
+    import time
+
+    g = tmp_path / "g.log"
+    g.write_text(" # " + "SCRF=(" * 20000 + "\n ----\n")
+    o = tmp_path / "o.out"
+    o.write_text("|  1> ! " + "SMD(" * 20000 + "\n")
+    start = time.perf_counter()
+    parse_level_of_theory(g)
+    parse_level_of_theory(o)
+    assert time.perf_counter() - start < 2.0

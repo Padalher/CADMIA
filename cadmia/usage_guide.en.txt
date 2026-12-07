@@ -785,9 +785,25 @@ explicit flag OVERRIDES the stage's value (--functional/--basis/--dispersion/
 --overwrite regenerates already-written inputs.
 
 Default dispersion = D4 [1] (ORCA emits `! D4`); change it with --dispersion
-d3bj|none (D3 with Becke-Johnson damping [2, 3]). For adsorption thermochemistry
+d3bj|none (D3 with Becke-Johnson damping [2, 3]). The `auto` value (the default)
+is D4 unless the functional already carries its dispersion (wB97X-D3, wB97X-V,
+wB97M-V…), is a -3c composite (r2SCAN-3c, B97-3c…; ORCA writes it without basis
+or dispersion, Gaussian 16 does not have it) or a Minnesota functional (M06-2X,
+M06, M06-L, MN15): then it is `none`. The list is closed: with another functional
+that already carries dispersion, pass `--dispersion none`. Asking for d4/d3bj on a functional that already
+includes it is an error (double correction). For adsorption thermochemistry
 (ΔG/ΔH, section 8) use the `freq` or `opt+freq` stage on the adduct, the cluster
 and the free probe.
+
+Implicit solvent: `--solvent NAME` (water, acetonitrile, dmf, dmso, methanol,
+ethanol, thf, dichloromethane, chloroform, toluene, benzene, acetone, hexane) and
+`--solvation smd|cpcm` (default: smd) on `prepare`, `run`, `pipeline` and
+`benchmark generate`. ORCA writes `CPCM(solvent)` and, for SMD, the `%cpcm` block
+with `smd true`; Gaussian writes `SCRF=(SMD,Solvent=...)`. The level check of
+analyze/stability/bde warns when gas-phase and solvated species are mixed (or
+different functionals). ORCA's CPCM and Gaussian's use different cavities: to
+compare solution energies across engines, SMD is more comparable. The solvent is
+not yet stored in the project database.
 
 7.0b Analysis output: the stage and --preset
 ............................................
@@ -1752,7 +1768,7 @@ The run stage runs at the PRODUCTION level by default (--preset accurate and
 (RIJCOSX, def2/J, TightSCF, DefGrid3) as the cluster and the probe, so
 E_ads does not mix levels, and with frequencies for the ΔG/ΔH thermochemistry.
 For a faster, looser run, --task opt --preset analysis. The level of theory is
---functional/--basis/--dispersion (PBE0/def2-TZVP/D4 by default). Note: the
+--functional/--basis/--dispersion (PBE0/def2-TZVP/auto = D4 by default). Note: the
 Orchestrator does NOT include the screening funnel (prescreen/rank) nor wire in
 electronic/structural analysis; for that, the step-by-step version (16.1).
 

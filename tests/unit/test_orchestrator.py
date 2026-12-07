@@ -303,3 +303,31 @@ def test_pipeline_cli_until_is_not_reported_as_complete(tmp_path):
                                     "--workdir", str(tmp_path / "p"), "--no-db"])
     assert res.exit_code == 0, res.output
     assert "Pipeline complete" not in res.output and "Still to run: run" in res.output
+
+
+def test_resume_of_a_manifest_from_before_solvent_does_not_see_a_change(tmp_path, monkeypatch):
+    from cadmia.calculators.params import CalcParams
+    _manifest_with_params(tmp_path, "PBE0", run_status=BLOCKED)
+    manifest = tmp_path / "pipeline.json"
+    state = PipelineState.load(manifest)
+    for key in ("solvent", "solvation"):
+        del state.inputs["params"][key]
+    state.save(manifest)
+
+    seen = {}
+
+    def fake_run(st, ctx):
+        seen["regenerate"] = ctx["regenerate_inputs"]
+        return StageState(name="run", status=BLOCKED, note="x")
+
+    monkeypatch.setitem(orchestrator._STAGE_FUNCS, "run", fake_run)
+    run_pipeline(n=None, np1=None, nm1=None, workdir=tmp_path, resume=True,
+                 params=CalcParams(), until="run", on_event=lambda s, m: None)
+    assert seen["regenerate"] is False
+
+    _manifest_with_params(tmp_path, "PBE0", run_status=DONE)
+    state = PipelineState.load(manifest)
+    del state.inputs["params"]["solvent"]
+    state.save(manifest)
+    run_pipeline(n=None, np1=None, nm1=None, workdir=tmp_path, resume=True,
+                 params=CalcParams(), dry_run=True, on_event=lambda s, m: None)
