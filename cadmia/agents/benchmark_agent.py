@@ -15,7 +15,9 @@ from cadmia.calculators.orca import write_inp
 from cadmia.calculators.params import CalcParams
 from cadmia.core.sidecar import write_json_sidecar
 from cadmia.core.units import HARTREE_TO_KCAL as _HARTREE_TO_KCAL
-from cadmia.io.electronic import _parse_gaussian_energy, _parse_orca_energy
+from cadmia.io.electronic import (
+    _parse_gaussian_energy, _parse_orca_energy, describe_level_mismatch,
+)
 from cadmia.utils.geometry import kabsch_rmsd
 
 
@@ -442,6 +444,9 @@ def compare(
     result.gaussian_result = g_res
     result.orca_result     = o_res
     result.comparison      = _compare(g_res, o_res)
+    mismatch = describe_level_mismatch({"gaussian": g_path, "orca": o_path})
+    if mismatch:
+        result.comparison.flags.append(mismatch)
 
     return result
 

@@ -393,10 +393,10 @@ def test_analyze_cli_batch(tmp_path, triplet):
     assert "Analyzed 2 adduct(s)" in res.output
 
 
-def _state(energy, *, h=None, g=None, t=None, homo=None, lumo=None, dipole=None, provenance=None):
+def _state(energy, *, n=1, h=None, g=None, t=None, homo=None, lumo=None, dipole=None, provenance=None):
     import numpy as np
     from cadmia.core import ElectronicState, Structure
-    s = Structure(atoms=["O"], positions=np.zeros((1, 3)), labels=["O1"],
+    s = Structure(atoms=["O"] * n, positions=np.zeros((n, 3)), labels=[f"O{i + 1}" for i in range(n)],
                   structure_id="x", source_file="x")
     dip = np.asarray(dipole, dtype=float) if dipole is not None else None
     return ElectronicState(structure=s, energy_hartree=energy, enthalpy_hartree=h,
@@ -405,7 +405,7 @@ def _state(energy, *, h=None, g=None, t=None, homo=None, lumo=None, dipole=None,
 
 
 def test_electronic_properties_cluster_and_adduct(monkeypatch):
-    states = {"ad": _state(-101.20, homo=-7.8, lumo=-3.1),
+    states = {"ad": _state(-101.20, n=2, homo=-7.8, lumo=-3.1),
               "cl": _state(-100.00, homo=-8.0, lumo=-3.0),
               "pr": _state(-1.17,   homo=-9.0, lumo=-1.0)}
     order = iter(["ad", "cl", "pr"])
@@ -419,7 +419,7 @@ def test_electronic_properties_cluster_and_adduct(monkeypatch):
 
 
 def test_dipole_captured_and_delta(monkeypatch):
-    states = {"ad": _state(-101.20, dipole=[3.0, 4.0, 0.0]),
+    states = {"ad": _state(-101.20, n=2, dipole=[3.0, 4.0, 0.0]),
               "cl": _state(-100.00, dipole=[0.0, 0.0, 2.0]),
               "pr": _state(-1.17)}
     order = iter(["ad", "cl", "pr"])
@@ -507,7 +507,7 @@ def test_adduct_vibrational_signature(tmp_path, monkeypatch):
 
 
 def test_delta_g_h_ads_when_all_have_frequencies(monkeypatch):
-    states = {"ad": _state(-101.20, h=-101.10, g=-101.18, t=298.15),
+    states = {"ad": _state(-101.20, n=2, h=-101.10, g=-101.18, t=298.15),
               "cl": _state(-100.00, h=-99.95, g=-100.01),
               "pr": _state(-1.17,   h=-1.10,  g=-1.15)}
     order = iter(["ad", "cl", "pr"])
@@ -522,7 +522,7 @@ def test_delta_g_h_ads_when_all_have_frequencies(monkeypatch):
 
 def test_delta_g_warns_on_mixed_temperature(monkeypatch):
     """ΔG_ads combining Gibbs energies at different T must warn."""
-    states = {"ad": _state(-101.20, g=-101.18, t=298.15),
+    states = {"ad": _state(-101.20, n=2, g=-101.18, t=298.15),
               "cl": _state(-100.00, g=-100.01, t=298.15),
               "pr": _state(-1.17,   g=-1.15,   t=350.00)}
     order = iter(["ad", "cl", "pr"])
@@ -534,7 +534,7 @@ def test_delta_g_warns_on_mixed_temperature(monkeypatch):
 
 
 def test_delta_g_warns_when_probe_lacks_frequencies(monkeypatch):
-    states = {"ad": _state(-101.20, h=-101.10, g=-101.18, t=298.15),
+    states = {"ad": _state(-101.20, n=2, h=-101.10, g=-101.18, t=298.15),
               "cl": _state(-100.00, h=-99.95, g=-100.01),
               "pr": _state(-1.17)}
     order = iter(["ad", "cl", "pr"])

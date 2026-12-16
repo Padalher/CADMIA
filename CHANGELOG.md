@@ -36,6 +36,26 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   and a pentagonal pyramid reference (`PPY-5`, the vertex of an icosahedron) is offered for
   five ligands in this mode only. Heteronuclear reports are unchanged.
 
+### Changed
+- `analyze`, `stability` and `bde` no longer give an energy when the atoms of the two sides do not
+  add up: E_ads, E_rel or BDE stay empty with a warning, and no meaningless value reaches the
+  database or the reports.
+- `import` writes to the database of the project when run inside one, like every other command.
+- `benchmark compare` flags a different basis, dispersion, functional or solvent between engines.
+
+### Fixed
+- Bad input (swapped charged states in `cdft`, unknown HPC profile, `prepare cdft` for Gaussian with
+  D4, a trajectory given to `xyz`, a file that is not a database…) ends in a one-line error instead
+  of a Python traceback.
+- `xyz` on an `.xyz` file without `-o` overwrote the input and lost its comment line; it now stops.
+- `run` and `prepare` say so when the input they keep is at another level of theory, naming both.
+- `structure plot --kind ecn-trend|ecn-heatmap` reads the JSON report; the Ti-Al column now takes the
+  same direction as in the text report.
+- `report` rejects a JSON that is not a result of the module it was given for.
+- `prescreen` exits with an error when xTB could not optimize any configuration.
+- The solvent files of ORCA (`.cpcm`, `.cpcm_corr`, `.smd`, `.smd.grd`) go to `aux/`.
+- `bonds` states that its atom numbers start at 0, as ORCA prints them.
+
 ## [0.3.2] — 2026-11-16
 
 ### Added

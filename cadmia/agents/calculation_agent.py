@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -253,12 +254,11 @@ def prepare(
         structures = _structures_from_source(f)
         for stem, structure in zip(_input_stems(f, structures), structures):
             target = out_dir / f"{stem}{ext}"
+            own, warning = _structure_spin(structure, params, target.name)
             if target.exists() and not overwrite:
-                result.warnings.append(
-                    f"{target.name} already exists; kept (use overwrite to regenerate).")
+                result.warnings.append(_kept_warning(structure, eng, own, target))
                 result.inputs.append(target)
                 continue
-            own, warning = _structure_spin(structure, params, target.name)
             if warning:
                 result.warnings.append(warning)
             written = _write_input(structure, eng, own, target)
@@ -337,7 +337,7 @@ def prepare_cdft(
                          auto_multiplicity=(m is None))
         target = out_dir / f"{xyz.stem}_{label}{ext}"
         if target.exists() and not overwrite:
-            warnings.append(f"{target.name} already exists; kept (use overwrite to regenerate).")
+            warnings.append(_kept_warning(structure, engine, sp, target))
             inputs.append(target)
             continue
         if engine == "gaussian":
@@ -494,7 +494,7 @@ def run_local(
         if done is not None and output.exists():
             result.jobs.append(done)
             result.warnings.append(
-                f"{inp.stem}: already computed; kept (use overwrite to recompute).")
+                f"{inp.stem}: already computed; kept (use --overwrite to recompute).")
             result.save(jobs_path)
             continue
         record = JobRecord(
@@ -637,7 +637,7 @@ def prepare_counterpoise(
                      multiplicity=int(frag.multiplicity or 1), auto_multiplicity=False)
         target = out_dir / f"{stem}_cp_{term}.inp"
         if target.exists() and not overwrite:
-            warnings.append(f"{target.name} already exists; kept (use overwrite to regenerate).")
+            warnings.append(f"{target.name} already exists; kept (use --overwrite to regenerate).")
         else:
             write_inp(fatoms, fpos, sp, target, title=f"{stem} counterpoise {term}")
         inputs.append(target)
@@ -668,6 +668,27 @@ def _write_input(structure, engine: str, params: CalcParams, target: Path) -> Pa
     from cadmia.calculators.gaussian import write_gjf
     return write_gjf(structure.atoms, structure.positions, params,
                      target, title=target.stem)
+
+
+def _level_line(text: str) -> str:
+    """The ORCA ``!`` line or the Gaussian ``#`` route of an input, with single spaces."""
+    for mark in ("!", "#"):
+        for line in text.splitlines():
+            if line.startswith(mark):
+                return " ".join(line.split())
+    return ""
+
+
+def _kept_warning(structure, engine: str, params: CalcParams, target: Path) -> str:
+    """Warning for an input that already exists, naming both levels when they differ."""
+    with tempfile.TemporaryDirectory() as tmp:
+        wanted = _level_line(
+            _write_input(structure, engine, params, Path(tmp) / target.name).read_text())
+    found = _level_line(target.read_text(errors="replace"))
+    if found == wanted:
+        return f"{target.name} already exists; kept (use --overwrite to regenerate)."
+    return (f"{target.name} already exists at ANOTHER level of theory and was kept: it has "
+            f"\"{found}\", you asked for \"{wanted}\". Use --overwrite, or another output folder.")
 
 
 def monitor(

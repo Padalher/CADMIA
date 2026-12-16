@@ -1134,9 +1134,8 @@ From the molecule and its fragments (at the SAME level, relaxed geometries):
     BDE = Σ E(fragment) − E(molecule)
 
 Positive = energy needed to break the bond (larger = stronger bond). CADMIA
-checks atom conservation (Σ fragments == molecule) and warns if it does not
-hold (the number only has a physical meaning when the fragments add up to the
-molecule). Output in kcal/mol and eV.
+checks atom conservation (Σ fragments == molecule); if it does not hold, it
+warns and gives no BDE. Output in kcal/mol and eV.
 
 
 ====================================================================

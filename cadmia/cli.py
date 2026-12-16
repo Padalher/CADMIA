@@ -703,6 +703,9 @@ def prescreen_command(configs, charge, multiplicity, gfn, top_n, window_kcal,
     for w in result.warnings:
         click.echo(f"  ⚠  {w}", err=True)
 
+    if result.items and all(it.energy_hartree is None for it in result.items):
+        raise click.ClickException("no configuration could be optimized with xTB.")
+
 
 @main.command("density")
 @click.option("--gbw", "gbw", default=None, type=click.Path(exists=True),
@@ -2014,6 +2017,10 @@ def pipeline_command(
         raise SystemExit(1)
 
 
+_STAGE_KEYS = {"cdft": {"sites"}, "analysis": {"e_ads_kcal"}, "stability": {"e_rel_kcal"},
+               "structure": {"structure", "reports"}}
+
+
 class _ManyValues(click.Option):
     """An option that takes every value after it up to the next option, so that
     `--cdft cdft.json cdft_ejemplo.json` and a shell glob (`--cdft results/cdft*.json`) work.
@@ -2126,7 +2133,11 @@ def report_command(structure_json, cdft_json, analysis_jsons, analysis_dir, stab
                 elif not Path(v).is_file():
                     raise click.BadParameter(f"no such file: {v}", param_hint=f"--{name}")
                 else:
-                    items.append({**report_agent._load(v), "_file": v})
+                    data = report_agent._load(v)
+                    if not isinstance(data, dict) or not (_STAGE_KEYS[name] & data.keys()):
+                        raise click.BadParameter(f"{v} is not a CADMIA {name} result",
+                                                 param_hint=f"--{name}")
+                    items.append({**data, "_file": v})
             if items:
                 stages[name] = items
     elif root is None:
@@ -2671,12 +2682,15 @@ def init_command(directory, name, no_db, overwrite) -> None:
 @click.option("--dispersion", default=None, help="Record this dispersion correction.")
 @click.option("--task", default="scf", show_default=True, help="Calculation task label.")
 @click.option("--db-path", default=None, type=click.Path(),
-              help="Database path (default: ~/.cadmia/cadmia.db).")
+              help="Database path (default: the project's own .cadmia/cadmia.db if the "
+                   "working directory is inside one, else ~/.cadmia/cadmia.db).")
 @click.option("--no-table", "no_table", is_flag=True, help="Emit JSON instead of a table.")
 def import_command(files, engine, functional, basis, dispersion, task, db_path, no_table) -> None:
     """Import existing SCF outputs into the database (structure + calculation + provenance)."""
     from cadmia.agents import import_agent
+    from cadmia.db.session import resolve_db_path
 
+    db_path = resolve_db_path(db_path)
     result = import_agent.import_outputs(
         list(files), db_path=db_path, engine=engine, functional=functional,
         basis=basis, dispersion=dispersion, task=task, command=command_line(),
@@ -2693,8 +2707,7 @@ def import_command(files, engine, functional, basis, dispersion, task, db_path, 
                 sid = (it.structure_id or "")[:12]
                 click.echo(f"  ✓ {Path(it.path).name}  {it.engine}  {it.formula}  "
                            f"E={e}  {it.status}  [{sid}…]")
-        click.echo(f"Imported {result.n_ok}/{len(result.items)} into "
-                   f"{db_path or '~/.cadmia/cadmia.db'}.")
+        click.echo(f"Imported {result.n_ok}/{len(result.items)} into {db_path}.")
 
     if result.n_ok < len(result.items):
         raise SystemExit(1)
@@ -2730,7 +2743,8 @@ def bonds_command(output_file, top, output) -> None:
         click.echo(f"JSON → {written}")
         return
 
-    lines = [f"Mayer bond orders (> {result.threshold:g})  —  {Path(output_file).name}", ""]
+    lines = [f"Mayer bond orders (> {result.threshold:g})  —  {Path(output_file).name}",
+             "Atom numbers start at 0, as ORCA prints them.", ""]
     for b in bonds:
         lines.append(f"  {b.atom_i:>3}-{b.symbol_i:<2}  {b.atom_j:>3}-{b.symbol_j:<2}  {b.order:7.4f}")
     lines.append("")
@@ -2785,6 +2799,9 @@ def xyz_command(input_file, engine, output, comment, all_steps) -> None:
     if not comment and energy is not None:
         comment = f"E = {energy:.8f} Eh"
     out = Path(output) if output else Path(input_file).with_suffix(".xyz")
+    if out.resolve() == Path(input_file).resolve():
+        raise click.UsageError(
+            f"{out} is the input itself and would be overwritten; pass another name with -o.")
     out.write_text(structure.to_xyz(comment=comment), encoding="utf-8")
     tail = f", E = {energy:.8f} Eh" if energy is not None else ""
     click.echo(f"{structure.n_atoms} atoms ({structure.formula}){tail} → {out}")

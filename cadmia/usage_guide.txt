@@ -1178,9 +1178,8 @@ Desde la molécula y sus fragmentos (al MISMO nivel, geometrías relajadas):
     BDE = Σ E(fragmento) − E(molécula)
 
 Positiva = energía necesaria para romper el enlace (mayor = enlace más fuerte).
-CADMIA verifica la conservación de átomos (Σ fragmentos == molécula) y avisa si
-no cuadra (el número solo tiene sentido físico si los fragmentos suman la
-molécula). Salida en kcal/mol y eV.
+CADMIA verifica la conservación de átomos (Σ fragmentos == molécula); si no
+cuadra, avisa y no calcula la BDE. Salida en kcal/mol y eV.
 
 
 ====================================================================

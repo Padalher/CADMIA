@@ -92,13 +92,16 @@ def compute_bde(
     if not result.atoms_conserved:
         result.warnings.append(
             f"Atom count mismatch: fragments {hill_formula(list(frag_counts.elements()))} "
-            f"vs molecule {result.formula}. BDE may not be physically meaningful."
+            f"vs molecule {result.formula}. BDE not computed."
         )
 
     mismatch = describe_level_mismatch(
         {"molecule": molecule_out, **{f"fragment[{i}]": p for i, p in enumerate(fragment_outs)}})
     if mismatch:
         result.warnings.append(mismatch)
+
+    if not result.atoms_conserved:
+        return result
 
     energies = [f.e_hartree for f in result.fragments]
     if mol_state.energy_hartree is None or any(e is None for e in energies):

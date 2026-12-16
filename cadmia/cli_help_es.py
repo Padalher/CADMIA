@@ -8,6 +8,8 @@ explicit exception for end-user help, mirroring the bilingual README.
 """
 from __future__ import annotations
 
+import sqlite3
+
 import click
 
 
@@ -1538,6 +1540,13 @@ class EsGroup(click.Group):
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self.params.append(_ayuda_option())
+
+    def invoke(self, ctx: click.Context):
+        """Run the command; bad input shows as a one-line error instead of a traceback."""
+        try:
+            return super().invoke(ctx)
+        except (ValueError, FileNotFoundError, sqlite3.DatabaseError) as exc:
+            raise click.ClickException(str(exc)) from exc
 
     def format_commands(self, ctx: click.Context, formatter: click.HelpFormatter) -> None:
         """Top-level help lists commands grouped by category; nested groups use the default."""

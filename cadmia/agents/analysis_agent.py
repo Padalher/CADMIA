@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections import Counter
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import List, Optional, Tuple
@@ -327,7 +328,17 @@ def analyze(
     unconverged = _unconverged_roles((("adduct", adduct, engine), ("cluster", cluster, cluster_engine),
                                       ("probe", probe_free, probe_engine)))
 
-    if unconverged:
+    atoms = [Counter(s.structure.atoms) for s in (adduct_state, cluster_state, probe_state)]
+    unbalanced = atoms[0] != atoms[1] + atoms[2]
+
+    if unbalanced:
+        result.warnings.append(
+            f"The adduct ({hill_formula(adduct_state.structure.atoms)}) is not cluster "
+            f"({hill_formula(cluster_state.structure.atoms)}) + probe "
+            f"({hill_formula(probe_state.structure.atoms)}): the atoms do not add up, so "
+            "E_ads is not computed."
+        )
+    elif unconverged:
         result.warnings.append(
             "Geometry NOT converged in: " + ", ".join(unconverged)
             + ". E_ads is not computed: an energy from a step that is not a minimum is not "
@@ -342,9 +353,9 @@ def analyze(
     from cadmia.agents.stability_agent import detect_symmetries, energy_in_basis
     states = (adduct_state, cluster_state, probe_state)
     detect_symmetries(states)
-    g = [None] * 3 if unconverged else [energy_in_basis(s, "G") for s in states]
-    gq = [None] * 3 if unconverged else [energy_in_basis(s, "Gq") for s in states]
-    h = [None] * 3 if unconverged else [s.enthalpy_hartree for s in states]
+    g = [None] * 3 if unconverged or unbalanced else [energy_in_basis(s, "G") for s in states]
+    gq = [None] * 3 if unconverged or unbalanced else [energy_in_basis(s, "Gq") for s in states]
+    h = [None] * 3 if unconverged or unbalanced else [s.enthalpy_hartree for s in states]
     if None not in gq:
         result.delta_gq_ads_kcal = (gq[0] - gq[1] - gq[2]) * _HARTREE_TO_KCAL
     if None not in g:

@@ -380,7 +380,7 @@ def compute_stability(
         result.warnings.append(
             f"Stoichiometry does not balance: {result.formula} vs "
             f"{' + '.join(f'{c}·{lbl}' for c, lbl in zip(coeffs, ref_labels))}. "
-            "Pass explicit --coeff values."
+            "E_rel not computed. Pass explicit --coeff values."
         )
 
     result.references = [
@@ -388,6 +388,9 @@ def compute_stability(
                            coefficient=_coefficient(c), e_hartree=energy_in_basis(s, basis))
         for lbl, c, s in zip(ref_labels, coeffs, ref_states)
     ]
+
+    if not balanced:
+        return result
 
     for other in ENERGY_BASES:
         values = [energy_in_basis(s, other) for s in [mixed_state, *ref_states]]

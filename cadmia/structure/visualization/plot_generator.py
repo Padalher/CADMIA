@@ -155,9 +155,9 @@ def _rows_from_json_reports(reports: Iterable[Mapping]) -> list[dict]:
     rows = []
     for report in reports:
         structure = report.get("structure", {})
-        row = {"atom_count": structure.get("n_atoms")}
+        row = {"atom_count": structure.get("n_atoms", len(structure.get("atoms", [])))}
         directed = report.get("directed_bond_statistics", {})
-        for pair, stats in directed.items():
+        for pair, stats in sorted(directed.items(), key=lambda kv: kv[0] in _REVERSED_TO_CANONICAL):
             column = _pair_to_column(pair)
             if column is None:
                 continue

@@ -18,6 +18,10 @@ AUX_SUFFIXES = (
     ".chelpg.xyz",
     ".pc_chelpg",
     ".vpot",
+    ".cpcm",
+    ".cpcm_corr",
+    ".smd",
+    ".smd.grd",
     ".xyz",
 )
 

@@ -587,6 +587,8 @@ def run(
         p = Path(str(cdft_json))
         data = json.loads(p.read_text(encoding="utf-8") if p.exists() else str(cdft_json))
 
+    if not isinstance(data, dict):
+        raise ValueError("the CDFT JSON has no 'sites': pass the file that `cadmia cdft -o` writes.")
     ranked_sites = sorted(data.get("sites", []), key=lambda s: s.get("rank", 1 << 30))
     sites_data = ranked_sites if n_sites <= 0 else ranked_sites[:n_sites]
 
