@@ -1074,7 +1074,9 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
               help="Gaussian memory in GB.")
 @click.option("--mem-o", "mem_orca_mb_core", default=2000, show_default=True,
               help="ORCA memory per core in MB (%maxcore).")
-@click.option("--extra-orca", default="", help="Extra ORCA simple-input keywords.")
+@click.option("--extra-orca", default="", help="Extra ORCA simple-input keywords. One that chooses the grid, the SCF "
+                   "tolerance, the exchange approximation or the auxiliary basis (DefGrid2, "
+                   "NoCOSX…) replaces the stage's.")
 @click.option("--extra-gaussian", default="", help="Extra Gaussian route keywords.")
 @click.option("--scf-maxiter", default=0, show_default=True,
               help="SCF iteration limit (0 = engine default). Helps open-shell ions converge.")

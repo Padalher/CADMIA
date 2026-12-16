@@ -277,7 +277,7 @@ y el MISMO nivel de teoría:
     N-1    el catión                 (carga +1, multiplicidad ajustada)
 
 Nivel de teoría de referencia recomendado: PBE0 def2-TZVP def2/J D4
-RIJCOSX TightSCF DefGrid3 (es justo lo que genera `--preset accurate`, sección 7).
+RIJCOSX TightSCF DefGrid3 (es lo que escribe `cadmia prepare cdft`, sección 3.1).
 Ejemplo de input ORCA del estado N:
 
     ! PBE0 def2-TZVP def2/J D4 RIJCOSX TightSCF DefGrid3 CHELPG
@@ -322,6 +322,10 @@ Escribe mol_N, mol_anion y mol_cation (single point en la MISMA geometría):
   neutro (N)   carga  0, mult 1 (capa cerrada por defecto)
   anión  (N+1) carga -1, mult 2 (radical doblete)
   catión (N-1) carga +1, mult 2 (radical doblete)
+
+Los tres llevan RIJCOSX def2/J TightSCF DefGrid3, como la etapa opt que dio la
+geometría. No mezcles estos estados con otros calculados sin esas palabras clave.
+Cualquier opción de `cadmia prepare` (sección 7) cambia los tres a la vez.
 
 Ajusta el conteo de electrones con --charge / --mult / --mult-anion /
 --mult-cation (p. ej. un neutro de capa abierta). El comando imprime qué
@@ -758,7 +762,8 @@ o un glob).
     freq         Freq         idem opt, frecuencias: mínimo + termoquímica G/H/S.
     opt+freq     Opt Freq      geometría y frecuencias en un solo job.
     char         SP           SP + Hirshfeld/CHELPG/Mayer/PDOS (caracterización).
-    cdft         SP x3        trío N/N+1/N−1 a geometría fija (sección 3.1).
+    cdft         SP x3        trío N/N+1/N−1 a geometría fija (sección 3.1), con la misma
+                              exactitud que opt y char.
     bsse         SP x4        counterpoise (ORCA): cada fragmento del aducto con su base
                               y con la base completa (átomos fantasma), a la geometría
                               del aducto. Requiere --cluster y --probe-free.
@@ -858,7 +863,10 @@ Dos advertencias importantes sobre `accurate`:
 
 Personalización fina (además de --functional/--basis/--dispersion).
 `cadmia prepare` (en todas sus etapas) acepta:
-  - --extra-orca "TXT"     palabras clave extra en la línea `!` de ORCA.
+  - --extra-orca "TXT"     palabras clave extra en la línea `!` de ORCA. Si una elige
+                           la malla, la tolerancia SCF, la aproximación de
+                           intercambio o la base auxiliar (DefGrid2, VeryTightSCF,
+                           NoCOSX, NoRI…), sustituye a la de la etapa.
   - --extra-gaussian "TXT" palabras clave extra en la ruta de Gaussian
                            (equivalente a --extra-orca, para el otro motor).
   - --scf-maxiter N        límite de iteraciones SCF (0 = default del motor).
@@ -904,9 +912,10 @@ Comportamiento:
   - ORCA en paralelo requiere invocarse con ruta absoluta: --engine-path
     lo resuelve por ti (apunta al directorio de instalación de ORCA).
   - Al terminar cada trabajo, los archivos accesorios (.bibtex, .property.txt,
-    .chelpg.xyz, .pc_chelpg, .vpot, .xyz) se mueven a una subcarpeta aux/ para
-    reducir el ruido visual. Lo esencial (.inp, .out, .gbw y, para los cubos,
-    .densities/.densitiesinfo) se queda en su sitio. Desactívalo con --no-tidy.
+    .chelpg.xyz, .pc_chelpg, .vpot, .xyz y, con solvente, .cpcm, .cpcm_corr, .smd
+    y .smd.grd) se mueven a una subcarpeta aux/ para reducir el ruido visual.
+    Lo esencial (.inp, .out, .gbw y, para los cubos, .densities/.densitiesinfo)
+    se queda en su sitio. Desactívalo con --no-tidy.
     `cadmia submit` hace lo mismo dentro del script SLURM, en el nodo de cálculo.
 
 Guía de memoria para la máquina local: %maxcore es POR NÚCLEO. Regla práctica:

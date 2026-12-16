@@ -12,6 +12,7 @@ whatever the caller set. Apply one with :func:`apply_preset`, which returns a ne
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 from typing import Dict, Tuple
 
@@ -76,10 +77,25 @@ def get_preset(name: str) -> CalculationPreset:
         raise ValueError(f"unknown preset '{name}'; choose one of {sorted(PRESETS)}")
 
 
+_ORCA_SETTINGS = tuple(re.compile(rx) for rx in (
+    r"defgrid\d",
+    r"(sloppy|loose|normal|strong|tight|verytight|extreme)scf",
+    r"rijcosx|nocosx|rijonx|rijk|nori",
+    r"\S+/jk?|autoaux|rijk|nori",
+))
+
+
 def _merge_keywords(existing: str, extra: Tuple[str, ...]) -> str:
-    """Append *extra* keywords to a space-separated string, skipping duplicates (case-insensitive)."""
+    """Append *extra* keywords to a space-separated string; what is already there wins.
+
+    An extra keyword is skipped when it is a duplicate (case-insensitive) or when *existing*
+    already chooses the same setting: grid, SCF tolerance, exchange approximation or auxiliary
+    basis. ORCA would otherwise read both, and ``DefGrid2 … DefGrid3`` runs with DefGrid3.
+    """
     present = {tok.lower() for tok in existing.split()}
-    added = [kw for kw in extra if kw.lower() not in present]
+    chosen = [rx for rx in _ORCA_SETTINGS if any(rx.fullmatch(tok) for tok in present)]
+    added = [kw for kw in extra if kw.lower() not in present
+             and not any(rx.fullmatch(kw.lower()) for rx in chosen)]
     return " ".join(([existing] if existing else []) + added)
 
 

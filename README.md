@@ -66,21 +66,23 @@ Main features:
 Highlights only; the full detail is in
 [CHANGELOG.md](https://github.com/Padalher/CADMIA/blob/main/CHANGELOG.md).
 
+- **Implicit solvent:** `prepare`, `run`, `pipeline` and `benchmark generate` take `--solvent` and
+  `--solvation smd|cpcm`. The level check now also compares the functional and the solvent, so
+  gas-phase and solution energies are not mixed unnoticed.
 - **Extended XYZ:** every `.xyz` that `geometry`, `prescreen`, `rank` and `cdft` write carries the
   energy in Hartree, charge, multiplicity and the stage's keys, and is readable by ASE and OVITO;
   `cdft` also writes `results/cdft_sites.xyz` with the per-atom CDFT values as columns.
-- **Project database:** `db status` and `db ask` read the project's database inside a project.
-- **Clearer CDFT cross-check:** `analyze` no longer counts an ambiphilic binding site as agreeing
-  with the CDFT.
-- **Supported platform:** Linux.
+- **Optimization steps:** `cadmia xyz OUTPUT --steps` writes each step with its energy and forces.
+- **Single-element clusters:** `structure report` describes them (e.g. B_n) with polyhedra, rings
+  and a bond-graph summary.
+- **Consistent CDFT inputs:** `prepare cdft` uses the same accuracy keywords as the optimization.
+- **No meaningless energies:** `analyze`, `stability` and `bde` stop when the atoms do not add up.
 
 ## What's next
 
-Planned for the next version (subject to change):
+Planned for the next versions (subject to change):
 
-- **Extended XYZ:** `cdft`, `prescreen` and `rank` will write `.xyz` files with the energy and its
-  unit and per-atom values (charges, Fukui, dual, ECN), readable by viewers such as MOLE
-  and by ASE.
+- **Solvent in the project database**, next to the functional, basis and dispersion.
 - **Plot styles:** other forms for bonds, ECN and DOS plots (bars, sticks, curves).
 - **Definitions per module** in the guide; `cadmia.out` will point to them.
 

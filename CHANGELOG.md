@@ -4,7 +4,7 @@ All notable changes to CADMIA are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): while the version is 0.x, a minor version may change commands and output formats.
 
-## [Unreleased]
+## [0.3.2] — 2026-12-15
 
 ### Added
 - **Implicit solvent and a functional registry.** `prepare`, `run`, `pipeline` and
@@ -20,7 +20,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   refuses wB97X-D and MN15, which it lacks. The registry is a closed list: a functional with
   built-in dispersion that is not in it still gets D4 under `auto`, so pass `--dispersion none`.
   A `pipeline.json` that saved such a functional with `d4` now stops on resume with the
-  double-correction error. The solvent is not yet stored in the project database.
+  double-correction error. The solvent is not yet stored in the project
+  database. The ORCA inputs were run with ORCA 6.1.1; the Gaussian 16 ones follow its manual and
+  have not been run yet.
 - **Level check covers functional and solvent.** `parse_level_of_theory` also returns `functional`
   (Gaussian aliases mapped to the ORCA name, so PBE0 equals PBE1PBE) and `solvent`
   (`smd:water`, `cpcm:acetonitrile`, `gas`); `describe_level_mismatch` warns on a difference in
@@ -35,30 +37,6 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   has none, e.g. above 7, with a NaN CShM), `angle_dist` and the quadratic elongation are NaN,
   and a pentagonal pyramid reference (`PPY-5`, the vertex of an icosahedron) is offered for
   five ligands in this mode only. Heteronuclear reports are unchanged.
-
-### Changed
-- `analyze`, `stability` and `bde` no longer give an energy when the atoms of the two sides do not
-  add up: E_ads, E_rel or BDE stay empty with a warning, and no meaningless value reaches the
-  database or the reports.
-- `import` writes to the database of the project when run inside one, like every other command.
-- `benchmark compare` flags a different basis, dispersion, functional or solvent between engines.
-
-### Fixed
-- Bad input (swapped charged states in `cdft`, unknown HPC profile, `prepare cdft` for Gaussian with
-  D4, a trajectory given to `xyz`, a file that is not a database…) ends in a one-line error instead
-  of a Python traceback.
-- `xyz` on an `.xyz` file without `-o` overwrote the input and lost its comment line; it now stops.
-- `run` and `prepare` say so when the input they keep is at another level of theory, naming both.
-- `structure plot --kind ecn-trend|ecn-heatmap` reads the JSON report; the Ti-Al column now takes the
-  same direction as in the text report.
-- `report` rejects a JSON that is not a result of the module it was given for.
-- `prescreen` exits with an error when xTB could not optimize any configuration.
-- The solvent files of ORCA (`.cpcm`, `.cpcm_corr`, `.smd`, `.smd.grd`) go to `aux/`.
-- `bonds` states that its atom numbers start at 0, as ORCA prints them.
-
-## [0.3.2] — 2026-11-16
-
-### Added
 - The README explains the name: what each word of CADMIA stands for in the code.
 - **Extended XYZ** (`format=extxyz-cadmia-1`, readable by ASE and OVITO) in every `.xyz` that
   `geometry`, `prescreen`, `rank` and `cdft` write: `energy` in Hartree first, then `label`,
@@ -71,6 +49,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   eV/Å (`nan` for a step without gradient).
 
 ### Changed
+- `prepare cdft` writes the accuracy block of the `opt` and `char` stages (`RIJCOSX def2/J TightSCF
+  DefGrid3`) in the three states, so the N, N+1 and N-1 energies are computed like the geometry
+  they come from. Do not mix them with states computed from the inputs of earlier versions.
+- `analyze`, `stability` and `bde` no longer give an energy when the atoms of the two sides do not
+  add up: E_ads, E_rel or BDE stay empty with a warning, and no meaningless value reaches the
+  database or the reports.
+- `import` writes to the database of the project when run inside one, like every other command.
+- `benchmark compare` flags a different basis, dispersion, functional or solvent between engines.
 - The README states the supported platform: Linux. macOS and Windows are not supported.
 - The comment lines of the `.xyz` files of `geometry`, `prescreen` and `rank` follow the
   extended XYZ: `[to-DFT]` is now `selection=to-DFT` and `E=… Eh` is `energy=…`; `prepare`
@@ -82,6 +68,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   contact@padalher.com.
 
 ### Fixed
+- An `--extra-orca` keyword that chooses the grid, the SCF tolerance, the exchange approximation or
+  the auxiliary basis replaces the one of the stage. Both were written before, and ORCA ran
+  `DefGrid2 … DefGrid3` with DefGrid3.
+- Bad input (swapped charged states in `cdft`, unknown HPC profile, `prepare cdft` for Gaussian with
+  D4, a trajectory given to `xyz`, a file that is not a database…) ends in a one-line error instead
+  of a Python traceback.
+- `xyz` on an `.xyz` file without `-o` overwrote the input and lost its comment line; it now stops.
+- `run` and `prepare` say so when the input they keep is at another level of theory, naming both.
+- `structure plot --kind ecn-trend|ecn-heatmap` reads the JSON report; the Ti-Al column now takes the
+  same direction as in the text report.
+- `report` rejects a JSON that is not a result of the module it was given for.
+- `prescreen` exits with an error when xTB could not optimize any configuration.
+- The solvent files of ORCA (`.cpcm`, `.cpcm_corr`, `.smd`, `.smd.grd`) go to `aux/`.
+- `bonds` states that its atom numbers start at 0, as ORCA prints them.
 - `cadmia analyze` no longer reports an ambiphilic binding site as agreeing with the CDFT
   because it is the strongest of its class: an ambiphilic site has no donor or acceptor
   preference, so the agreement is left undefined and a warning gives its overall rank.
@@ -90,6 +90,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The help of `structure plot`, `structure` and `doctor` no longer mentions removed features
   (3D plot kinds, POV-Ray rendering, scikit-image); the guides call the parts of `cadmia.out`
   modules and list every main command.
+- `tools/guide_to_latex.py` keeps the description of each option in its list item; it fell into a
+  code box before.
 - `tools/guide_to_latex.py` keeps the structure of the text guide in the PDF: headings in
   capitals, bulleted and numbered lists, and column-aligned tables no longer run into one
   paragraph; paragraphs are separated in the LaTeX, and a CLI option keeps its two hyphens.

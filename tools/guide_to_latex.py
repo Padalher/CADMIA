@@ -175,6 +175,13 @@ def sentence_case(title: str) -> str:
     return " ".join(out)
 
 
+def _continues_option(item_line: str, indent: int) -> bool:
+    """True when a line at *indent* continues the description of a ``- --option  text`` item,
+    i.e. it starts in a column where a word of the item line starts too."""
+    return (item_line.lstrip().startswith("- --") and len(item_line) > indent
+            and item_line[indent - 1] == " " and item_line[indent] != " ")
+
+
 def parse_index(lines: List[str], start: int, end: int, appendix_word: str = "") -> dict:
     """Map section/appendix numbers to their prose-case titles from the index.
 
@@ -332,11 +339,14 @@ def parse_guide(text: str, lang: str) -> Document:
             flush_para()
             flush_code()
             lst.append([item.group(2), item.group(3).strip(), [], len(item.group(1))])
+            item_line = line
             i += 1
             continue
         if lst and stripped and indent > lst[-1][3]:
             text_col = lst[-1][3] + len(lst[-1][0]) + 1
-            if indent >= text_col + 3 or ALIGNED.search(stripped):
+            if not lst[-1][2] and _continues_option(item_line, indent):
+                lst[-1][1] += " " + stripped
+            elif indent >= text_col + 3 or ALIGNED.search(stripped):
                 lst[-1][2].append(line[text_col:] if len(line) > text_col else stripped)
             elif lst[-1][2]:
                 lst[-1][2].append(line[text_col:])

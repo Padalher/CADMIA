@@ -185,3 +185,10 @@ def test_paragraphs_stay_apart_in_latex(path, lang):
     paras = [g2l.render_inline(b.text) for b in doc.blocks if b.kind == "para"]
     first, second = paras[10], paras[11]
     assert first + "\n\n" in tex and second in tex
+
+
+def test_the_description_of_an_option_stays_in_its_item():
+    line = '  - --extra-orca "TXT"     extra keywords. One that'
+    assert g2l._continues_option(line, 27)
+    assert not g2l._continues_option(line, 29)
+    assert not g2l._continues_option("  - an item      with words", 17)

@@ -233,3 +233,26 @@ def test_gaussian_pop_keywords_are_folded_into_one(tmp_path):
     inner = merged.split("pop=(", 1)[1].rstrip(")").lower()
     assert "hirshfeld" in inner and "chelpg" in inner
     assert inner.count("hirshfeld") == 1
+
+
+@pytest.mark.parametrize("extra, gone, kept", [
+    ("DefGrid2", {"DefGrid3"}, {"DefGrid2", "TightSCF", "RIJCOSX", "def2/J"}),
+    ("VeryTightSCF", {"TightSCF"}, {"VeryTightSCF", "DefGrid3"}),
+    ("NoCOSX", {"RIJCOSX"}, {"NoCOSX", "def2/J"}),
+    ("RIJK def2/JK", {"RIJCOSX", "def2/J"}, {"RIJK", "def2/JK"}),
+    ("NoRI", {"RIJCOSX", "def2/J"}, {"NoRI", "TightSCF"}),
+    ("SlowConv", set(), {"SlowConv", "RIJCOSX", "def2/J", "TightSCF", "DefGrid3"}),
+])
+@pytest.mark.parametrize("stage", ["cdft", "char", "opt"])
+def test_extra_orca_replaces_the_accuracy_keyword_of_the_stage(
+        water_xyz, tmp_path, stage, extra, gone, kept):
+    res = CliRunner().invoke(main, ["prepare", stage, str(water_xyz), "--extra-orca", extra,
+                                    "-o", str(tmp_path / "o")])
+    assert res.exit_code == 0, res.output
+    for inp in (tmp_path / "o").glob("*.inp"):
+        line = inp.read_text().split("!", 1)[1].splitlines()[0].split()
+        assert kept <= set(line) and not gone & set(line)
+
+
+def test_cdft_stage_has_the_accuracy_of_the_geometry_stages():
+    assert STAGES["cdft"].orca_accuracy == STAGES["opt"].orca_accuracy == STAGES["char"].orca_accuracy

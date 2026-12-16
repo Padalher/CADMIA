@@ -77,7 +77,7 @@ STAGES: Dict[str, WorkflowStage] = {
         description="Electronic characterization: single point with Hirshfeld/CHELPG/Mayer/PDOS.",
     ),
     "cdft": WorkflowStage(
-        name="cdft", task="sp", orca_accuracy=(), preset="cdft", cdft_triplet=True,
+        name="cdft", task="sp", orca_accuracy=_TIGHT, preset="cdft", cdft_triplet=True,
         description="CDFT triplet: N/N+1/N-1 single points for finite-difference descriptors.",
     ),
     "bsse": WorkflowStage(

@@ -1,4 +1,4 @@
-"""Implicit solvent and the functional registry (CADMIA-CALC-009)."""
+"""Implicit solvent and the functional registry."""
 from dataclasses import replace
 from pathlib import Path
 

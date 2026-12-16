@@ -920,7 +920,9 @@ Opciones (todas opcionales; sobrescriben la etapa):
   --nprocs N            Núcleos por trabajo (%pal / %nprocshared; def.: 8).
   --mem-o MB            %maxcore de ORCA en MB por núcleo (def.: 2000).
   --mem-g GB            %mem de Gaussian en GB (def.: 16).
-  --extra-orca "TXT"    Palabras clave extra de ORCA (línea simple).
+  --extra-orca "TXT"    Palabras clave extra de ORCA (línea simple). Si una elige la malla, la
+                        tolerancia SCF, el intercambio o la base auxiliar (DefGrid2, NoCOSX…),
+                        sustituye a la de la etapa.
   --extra-gaussian "TXT"  Palabras clave extra de la ruta de Gaussian.
   --scf-maxiter N       Límite de iteraciones SCF (0 = default del motor). Ayuda a que
                         converjan los iones/estados de capa abierta.

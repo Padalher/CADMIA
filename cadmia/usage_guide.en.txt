@@ -280,7 +280,7 @@ and the SAME level of theory:
     N-1    the cation                (charge +1, adjusted multiplicity)
 
 Recommended reference level of theory: PBE0 def2-TZVP def2/J D4 RIJCOSX TightSCF
-DefGrid3 (this is exactly what `--preset accurate` generates, section 7).
+DefGrid3 (this is what `cadmia prepare cdft` writes, section 3.1).
 Example ORCA input for state N:
 
     ! PBE0 def2-TZVP def2/J D4 RIJCOSX TightSCF DefGrid3 CHELPG
@@ -324,6 +324,10 @@ It writes mol_N, mol_anion and mol_cation (single point at the SAME geometry):
   neutral (N)   charge  0, mult 1 (closed shell by default)
   anion   (N+1) charge -1, mult 2 (radical doublet)
   cation  (N-1) charge +1, mult 2 (radical doublet)
+
+The three carry RIJCOSX def2/J TightSCF DefGrid3, like the opt stage that gave the
+geometry. Do not mix these states with others computed without those keywords.
+Any `cadmia prepare` option (section 7) changes the three at once.
 
 Adjust the electron count with --charge / --mult / --mult-anion /
 --mult-cation (e.g. an open-shell neutral). The command prints what it assumed
@@ -728,7 +732,8 @@ glob).
     freq         Freq          same as opt, frequencies: minimum + thermochemistry.
     opt+freq     Opt Freq       geometry and frequencies in a single job.
     char         SP            SP + Hirshfeld/CHELPG/Mayer/PDOS (characterization).
-    cdft         SP x3         N/N+1/N-1 triplet at fixed geometry (section 3.1).
+    cdft         SP x3         N/N+1/N-1 triplet at fixed geometry (section 3.1), with the
+                               same accuracy as opt and char.
     bsse         SP x4         counterpoise (ORCA): each fragment of the adduct in its
                                own basis and in the full basis (ghost atoms), at the
                                adduct geometry. Needs --cluster and --probe-free.
@@ -827,7 +832,10 @@ Two important warnings about `accurate`:
 
 Fine customization (besides --functional/--basis/--dispersion).
 `cadmia prepare` (every stage) accepts:
-  - --extra-orca "TXT"     extra keywords on ORCA's `!` line.
+  - --extra-orca "TXT"     extra keywords on ORCA's `!` line. One that chooses the
+                           grid, the SCF tolerance, the exchange approximation or
+                           the auxiliary basis (DefGrid2, VeryTightSCF, NoCOSX,
+                           NoRI…) replaces the stage's.
   - --extra-gaussian "TXT" extra keywords on the Gaussian route
                            (the --extra-orca equivalent for the other engine).
   - --scf-maxiter N        SCF iteration limit (0 = engine default). Writes
@@ -873,6 +881,12 @@ Behavior:
   - --timeout S limits the wall time per job.
   - Parallel ORCA requires being invoked with an absolute path: --engine-path
     resolves it for you (point it at the ORCA install directory).
+  - After each job, the accessory files (.bibtex, .property.txt, .chelpg.xyz,
+    .pc_chelpg, .vpot, .xyz and, with a solvent, .cpcm, .cpcm_corr, .smd and
+    .smd.grd) move to an aux/ subfolder to keep the folder readable. The
+    essential ones (.inp, .out, .gbw and, for the cubes,
+    .densities/.densitiesinfo) stay in place. Turn it off with --no-tidy.
+    `cadmia submit` does the same inside the SLURM script, on the compute node.
 
 Memory guide for the local machine: %maxcore is PER CORE. Rule of thumb:
 mem-o = (0.75 × total_RAM_MB) / nprocs. Examples: 64 GB and 12 cores →

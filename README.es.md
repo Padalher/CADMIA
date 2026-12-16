@@ -67,21 +67,25 @@ Funciones principales:
 Solo lo principal; el detalle completo está en
 [CHANGELOG.md](https://github.com/Padalher/CADMIA/blob/main/CHANGELOG.md) (en inglés).
 
+- **Solvente implícito:** `prepare`, `run`, `pipeline` y `benchmark generate` aceptan `--solvent` y
+  `--solvation smd|cpcm`. La revisión de nivel ahora compara también el funcional y el solvente,
+  para no mezclar sin aviso energías en gas y en disolución.
 - **XYZ extendido:** todo `.xyz` que escriben `geometry`, `prescreen`, `rank` y `cdft` lleva la
   energía en Hartree, la carga, la multiplicidad y las claves de la etapa, y lo leen ASE y OVITO;
   `cdft` escribe además `results/cdft_sites.xyz` con los valores CDFT por átomo como columnas.
-- **Base de datos del proyecto:** `db status` y `db ask` leen la base del proyecto dentro de un
-  proyecto.
-- **Contraste con el CDFT más claro:** `analyze` ya no cuenta un sitio de unión ambifílico como
-  acuerdo con el CDFT.
-- **Plataforma soportada:** Linux.
+- **Pasos de la optimización:** `cadmia xyz SALIDA --steps` escribe cada paso con su energía y sus
+  fuerzas.
+- **Cúmulos de un solo elemento:** `structure report` los describe (por ejemplo, B_n) con poliedros,
+  anillos y un resumen del grafo de enlaces.
+- **Inputs CDFT consistentes:** `prepare cdft` usa las mismas palabras clave de exactitud que la
+  optimización.
+- **Sin energías absurdas:** `analyze`, `stability` y `bde` se detienen si los átomos no suman.
 
 ## Lo que sigue
 
-Planeado para la próxima versión (puede cambiar):
+Planeado para las próximas versiones (puede cambiar):
 
-- **XYZ extendido:** `cdft`, `prescreen` y `rank` escribirán `.xyz` con la energía y su unidad, y
-  los valores por átomo (cargas, Fukui, dual, ECN), legibles por visores como MOLE y por ASE.
+- **Solvente en la base de datos del proyecto**, junto al funcional, la base y la dispersión.
 - **Estilos de gráfica:** distintas formas para enlaces, ECN y DOS (barras, palitos, curvas).
 - **Definiciones por módulo** en la guía; el `cadmia.out` remitirá a ellas.
 
