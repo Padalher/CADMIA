@@ -4,7 +4,7 @@ All notable changes to CADMIA are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): while the version is 0.x, a minor version may change commands and output formats.
 
-## [0.3.2] — 2026-12-15
+## [0.3.2] — 2026-12-17
 
 ### Added
 - **Implicit solvent and a functional registry.** `prepare`, `run`, `pipeline` and
