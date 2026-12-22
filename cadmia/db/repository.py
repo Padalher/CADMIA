@@ -157,6 +157,22 @@ def _formula_from_xyz(atom_lines: List[str]) -> str:
     return hill_formula(symbols)
 
 
+def _level_from_output(output_path, **given: Optional[str]) -> Dict[str, Optional[str]]:
+    """Functional, basis, dispersion and solvent: the given ones, the rest from the output.
+
+    The output's values are normalized as `parse_level_of_theory` writes them (``pbe0``,
+    ``def2tzvp``, ``d4``, ``smd:water``, ``gas``); a field that cannot be read stays None.
+    """
+    if all(v is not None for v in given.values()) or not output_path:
+        return dict(given)
+    path = Path(output_path)
+    if not path.is_file():
+        return dict(given)
+    from cadmia.io.electronic import parse_level_of_theory
+    parsed = parse_level_of_theory(path)
+    return {k: v if v is not None else parsed.get(k) for k, v in given.items()}
+
+
 def insert_calculation(
     conn: sqlite3.Connection,
     molecule_id: str,
@@ -171,17 +187,24 @@ def insert_calculation(
     status: str = "done",
     input_path: Optional[str] = None,
     provenance_id: Optional[str] = None,
+    solvent: Optional[str] = None,
 ) -> str:
-    """Insert a calculation record and return its id (UUID)."""
+    """Insert a calculation record and return its id (UUID).
+
+    A level-of-theory field left as None is read from the output, when it exists.
+    """
+    level = _level_from_output(output_path, functional=functional, basis=basis,
+                               dispersion=dispersion, solvent=solvent)
     calc_id = _uuid()
     conn.execute(
         """INSERT INTO calculations
-           (id, molecule_id, engine, task, functional, basis, dispersion,
+           (id, molecule_id, engine, task, functional, basis, dispersion, solvent,
             energy_au, wall_time_s, status, input_path, output_path, created_at,
             provenance_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (
-            calc_id, molecule_id, engine, task, functional, basis, dispersion,
+            calc_id, molecule_id, engine, task, level["functional"], level["basis"],
+            level["dispersion"], level["solvent"],
             energy_au, wall_time_s, status,
             str(Path(input_path).resolve()) if input_path else None,
             str(Path(output_path).resolve()) if output_path else None,
@@ -711,12 +734,19 @@ def persist_calculation_result(
         ).fetchone()
         if prior:
             hpc_id, calc_id = prior[0], prior[1]
+            level = _level_from_output(output_path, functional=None, basis=None,
+                                       dispersion=None, solvent=None)
             conn.execute(
                 """UPDATE calculations SET engine = ?, task = ?, status = ?,
-                       input_path = ?, output_path = ? WHERE id = ?""",
+                       input_path = ?, output_path = ?,
+                       functional = COALESCE(?, functional), basis = COALESCE(?, basis),
+                       dispersion = COALESCE(?, dispersion), solvent = COALESCE(?, solvent)
+                   WHERE id = ?""",
                 (job.engine, task, job.status,
                  str(Path(input_path).resolve()) if input_path else None,
-                 str(Path(output_path).resolve()) if output_path else None, calc_id),
+                 str(Path(output_path).resolve()) if output_path else None,
+                 level["functional"], level["basis"], level["dispersion"], level["solvent"],
+                 calc_id),
             )
             conn.execute(
                 """UPDATE hpc_jobs SET job_id = ?, engine = ?, status = ?,

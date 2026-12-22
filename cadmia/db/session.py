@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS calculations (
     functional  TEXT,
     basis       TEXT,
     dispersion  TEXT,               -- d3bj | d4 | none
+    solvent     TEXT,               -- gas | smd:water | cpcm:dmf ... ; NULL = unknown
     energy_au   REAL,
     wall_time_s INTEGER,
     status      TEXT NOT NULL,      -- done | failed | running
@@ -261,7 +262,8 @@ CREATE TABLE IF NOT EXISTS workflow_runs (
 """
 
 _V2_COLUMNS = {
-    "calculations": [("provenance_id", "TEXT REFERENCES provenance(id)")],
+    "calculations": [("provenance_id", "TEXT REFERENCES provenance(id)"),
+                     ("solvent", "TEXT")],
     "descriptors":  [("provenance_id", "TEXT REFERENCES provenance(id)")],
     "adsorption":   [("provenance_id", "TEXT REFERENCES provenance(id)")],
     "stability":    [("provenance_id", "TEXT REFERENCES provenance(id)"),

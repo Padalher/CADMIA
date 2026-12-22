@@ -1681,9 +1681,11 @@ Ingest already-computed outputs (Import Agent, detailed in Appendix A.1):
 
 For each Gaussian or ORCA .out/.log it detects the engine, parses the geometry
 and SCF energy, and records structure + calculation + provenance without
-reimplementing any parser. The level of theory is not inferred from the file:
-pass it with --functional/--basis/--dispersion so it is annotated on each
-calculation.
+reimplementing any parser. The level of theory (functional, basis, dispersion
+and solvent) is read from the output and stored with each calculation, as the
+engine printed it (pbe0, def2tzvp, d4, smd:water or gas); --functional/--basis/
+--dispersion record another value instead. `cdft` and `run` store it the same
+way.
 
 Schema v2 (traceability): structures (canonical embedded geometry, id =
 SHA256 of the XYZ), calculations, descriptors, adsorption_configs (starting

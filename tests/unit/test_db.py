@@ -713,3 +713,45 @@ def test_creating_a_database_is_announced(tmp_path):
     assert res.exit_code == 1, res.output
     assert "creating" in res.output and "brand_new.db" in res.output
     assert db.exists()
+
+
+def test_init_db_adds_the_solvent_column_to_an_existing_database(tmp_path):
+    import sqlite3
+    db = tmp_path / "v2.db"
+    old = sqlite3.connect(str(db))
+    old.execute("CREATE TABLE calculations (id TEXT PRIMARY KEY, engine TEXT, dispersion TEXT)")
+    old.execute("INSERT INTO calculations VALUES ('a', 'orca', 'd4')")
+    old.commit()
+    old.close()
+    conn = init_db(db)
+    try:
+        row = conn.execute("SELECT dispersion, solvent FROM calculations").fetchone()
+        assert tuple(row) == ("d4", None)
+    finally:
+        conn.close()
+
+
+def test_a_finished_job_records_the_level_of_its_output(tmp_path):
+    from cadmia.agents.calculation_agent import CalculationResult, JobRecord
+    out = tmp_path / "job1.out"
+    out.write_text("|  1> ! PBE0 def2-TZVP D4 CPCM(water) Opt\n|  2> %cpcm\n|  3>   smd true\n"
+                   "|  4>   SMDsolvent \"water\"\n|  5> end\n|  6> * xyz 0 1\n"
+                   "Your calculation utilizes the basis: def2-TZVP\n")
+
+    def _batch(status, output):
+        return CalculationResult(profile="local", jobs=[
+            JobRecord(label="job1", engine="orca", input_path=tmp_path / "job1.inp",
+                      output_path=output, status=status,
+                      remote_input="", remote_output="", remote_work_dir="")])
+
+    db = tmp_path / "calc.db"
+    conn = init_db(db)
+    try:
+        repository.persist_calculation_result(conn, _batch("running", None), task="opt")
+        repository.persist_calculation_result(conn, _batch("done", out), task="opt")
+        conn.commit()
+    finally:
+        conn.close()
+    with get_connection(db) as conn:
+        row = conn.execute("SELECT functional, basis, dispersion, solvent FROM calculations").fetchone()
+        assert tuple(row) == ("pbe0", "def2tzvp", "d4", "smd:water")

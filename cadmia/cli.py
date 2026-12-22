@@ -2679,16 +2679,19 @@ def init_command(directory, name, no_db, overwrite) -> None:
 @click.argument("files", nargs=-1, required=True, type=click.Path(exists=True))
 @click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
               help="Calculation engine. Auto-detected per file when omitted.")
-@click.option("--functional", default=None, help="Record this functional on each calculation.")
-@click.option("--basis", default=None, help="Record this basis set on each calculation.")
-@click.option("--dispersion", default=None, help="Record this dispersion correction.")
+@click.option("--functional", default=None, help="Record this functional instead of the output's.")
+@click.option("--basis", default=None, help="Record this basis set instead of the output's.")
+@click.option("--dispersion", default=None, help="Record this dispersion instead of the output's.")
 @click.option("--task", default="scf", show_default=True, help="Calculation task label.")
 @click.option("--db-path", default=None, type=click.Path(),
               help="Database path (default: the project's own .cadmia/cadmia.db if the "
                    "working directory is inside one, else ~/.cadmia/cadmia.db).")
 @click.option("--no-table", "no_table", is_flag=True, help="Emit JSON instead of a table.")
 def import_command(files, engine, functional, basis, dispersion, task, db_path, no_table) -> None:
-    """Import existing SCF outputs into the database (structure + calculation + provenance)."""
+    """Import existing SCF outputs into the database (structure + calculation + provenance).
+
+    The level of theory (functional, basis, dispersion and solvent) is read from each output.
+    """
     from cadmia.agents import import_agent
     from cadmia.db.session import resolve_db_path
 

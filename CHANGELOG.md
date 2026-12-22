@@ -4,6 +4,16 @@ All notable changes to CADMIA are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html): while the version is 0.x, a minor version may change commands and output formats.
 
+## [Unreleased]
+
+### Added
+- **Level of theory in the database.** The `calculations` table has a `solvent` column (`gas`,
+  `smd:water`, `cpcm:dmf`…; empty when unknown), added to existing databases when they are opened.
+  `import`, `cdft`, `run` and `benchmark compare` fill the functional, basis, dispersion and solvent
+  from each output, as the engine printed them (`pbe0`, `def2tzvp`, `d4`); before, only `import`
+  stored them, and only when given as options. `--functional`, `--basis` and `--dispersion` of
+  `import` still record another value instead. The core `Calculation` type has a `solvent` field.
+
 ## [0.3.2] — 2026-12-17
 
 ### Added

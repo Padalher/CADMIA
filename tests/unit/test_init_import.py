@@ -102,3 +102,37 @@ def test_import_bad_file_is_reported_not_raised(tmp_path):
     assert result.n_ok == 0
     assert result.items[0].error is not None
     assert len(result.warnings) == 1
+
+
+_CO2 = Path(__file__).parent.parent / "fixtures" / "1tial_d4" / "co2.out"
+
+
+def _level_row(db):
+    import sqlite3
+    conn = sqlite3.connect(db)
+    try:
+        return conn.execute(
+            "SELECT functional, basis, dispersion, solvent FROM calculations").fetchone()
+    finally:
+        conn.close()
+
+
+def test_import_reads_the_level_and_the_solvent_from_the_output(tmp_path):
+    gas = tmp_path / "gas.db"
+    assert import_agent.import_outputs([_CO2], db_path=gas).n_ok == 1
+    assert _level_row(gas) == ("pbe0", "def2tzvp", "d4", "gas")
+
+    text = _CO2.read_text(encoding="utf-8")
+    import re
+    bang = re.search(r"^\|\s*\d+> !.*$", text, re.M).group(0)
+    solvated = tmp_path / "co2_cpcm.out"
+    solvated.write_text(text.replace(bang, bang + " CPCM(water)", 1), encoding="utf-8")
+    sol = tmp_path / "sol.db"
+    assert import_agent.import_outputs([solvated], db_path=sol).n_ok == 1
+    assert _level_row(sol)[3] == "cpcm:water"
+
+
+def test_import_keeps_the_level_given_by_the_user(tmp_path):
+    db = tmp_path / "given.db"
+    import_agent.import_outputs([_CO2], db_path=db, functional="PBE0", basis="def2-TZVP")
+    assert _level_row(db) == ("PBE0", "def2-TZVP", "d4", "gas")

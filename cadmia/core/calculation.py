@@ -19,6 +19,7 @@ class Calculation:
     method:           Optional[str] = None
     basis:            Optional[str] = None
     dispersion:       Optional[str] = None
+    solvent:          Optional[str] = None
     task:             Optional[str] = None
     charge:           Optional[int] = None
     multiplicity:     Optional[int] = None

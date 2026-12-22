@@ -39,6 +39,7 @@ cadmia import — Importa salidas SCF existentes a la base de datos.
 
 Por cada archivo detecta el motor, parsea geometría y energía, y registra
 estructura + cálculo + procedencia (idempotente por hash de la geometría).
+El nivel de teoría (funcional, base, dispersión y solvente) se lee del output.
 Reutiliza los parsers de cadmia/io; un archivo que falla no aborta el lote.
 
 Argumento:
@@ -46,9 +47,9 @@ Argumento:
 
 Opciones:
   --engine MOTOR        gaussian | orca (autodetectado por archivo si se omite).
-  --functional TEXTO    Registra este funcional en cada cálculo.
-  --basis TEXTO         Registra esta base en cada cálculo.
-  --dispersion TEXTO    Registra esta corrección de dispersión.
+  --functional TEXTO    Registra este funcional en vez del que dice el output.
+  --basis TEXTO         Registra esta base en vez de la del output.
+  --dispersion TEXTO    Registra esta dispersión en vez de la del output.
   --task TEXTO          Etiqueta de tarea (por defecto: scf).
   --db-path RUTA        Base de datos (por defecto: la base del propio proyecto, .cadmia/cadmia.db, si el directorio de trabajo está dentro de uno; si no, ~/.cadmia/cadmia.db).
   --no-table            Emite JSON en vez de una tabla.

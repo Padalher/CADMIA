@@ -21,6 +21,7 @@ def electronic_state_to_calculation(
     method: Optional[str] = None,
     basis: Optional[str] = None,
     dispersion: Optional[str] = None,
+    solvent: Optional[str] = None,
     task: Optional[str] = None,
     status: str = "done",
 ) -> Calculation:
@@ -31,6 +32,7 @@ def electronic_state_to_calculation(
         method=method,
         basis=basis,
         dispersion=dispersion,
+        solvent=solvent,
         task=task,
         charge=getattr(state.structure, "charge", None),
         multiplicity=getattr(state.structure, "multiplicity", None),

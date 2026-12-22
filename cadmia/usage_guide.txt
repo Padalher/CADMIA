@@ -1767,8 +1767,10 @@ Ingesta de salidas ya calculadas (Import Agent, detalle en el Apéndice A.1):
 
 Por cada .out/.log de Gaussian u ORCA detecta el motor, parsea geometría y
 energía SCF, y registra estructura + cálculo + procedencia sin reimplementar
-ningún parser. El nivel de teoría no se infiere del archivo: pásalo con
---functional/--basis/--dispersion para que quede anotado en cada cálculo.
+ningún parser. El nivel de teoría (funcional, base, dispersión y solvente) se
+lee del output y se guarda con cada cálculo, tal como lo imprimió el motor
+(pbe0, def2tzvp, d4, smd:water o gas); --functional/--basis/--dispersion
+registran otro valor en su lugar. `cdft` y `run` lo guardan igual.
 
 Esquema v2 (trazabilidad): structures (geometría canónica embebida, id =
 SHA256 del XYZ), calculations, descriptors, adsorption_configs (geometría
