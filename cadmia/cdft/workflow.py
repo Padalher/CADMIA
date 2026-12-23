@@ -17,6 +17,7 @@ from cadmia.core.electronic_descriptors import GlobalElectronic, compute_global_
 from cadmia.io.electronic import parse_gaussian_electronic, parse_orca_electronic
 from cadmia.io.gaussian import parse_gaussian_geometry
 from cadmia.io.orca import parse_orca_geometry
+from cadmia.io.pyscf import is_pyscf_output, parse_pyscf_electronic
 
 
 @dataclass
@@ -89,6 +90,16 @@ class CDFTInputState:
         structure = parse_orca_geometry(filepath)
         state = parse_orca_electronic(filepath, structure, prefer_hirshfeld=prefer_hirshfeld)
         return cls.from_electronic_state(state)
+
+    @classmethod
+    def from_pyscf(
+        cls,
+        filepath: str | Path,
+        prefer_hirshfeld: bool = True,
+    ) -> CDFTInputState:
+        """Read an output of the CADMIA PySCF engine and return a CDFTInputState."""
+        return cls.from_electronic_state(
+            parse_pyscf_electronic(filepath, prefer_hirshfeld=prefer_hirshfeld))
 
     @classmethod
     def from_wfn(
@@ -355,7 +366,7 @@ def run_workflow_from_files(
     prefer_hirshfeld: bool = True,
     homo_tce_ev: Optional[float] = None,
 ):
-    """Load three SCF outputs (Gaussian or ORCA, auto-detected) and run the CDFT workflow.
+    """Load three SCF outputs (Gaussian, ORCA or PySCF, auto-detected) and run the CDFT workflow.
 
     Returns ``(result, charges_n, charges_np1, charges_nm1)``. Used by ``cadmia cdft --report``.
     Engine-agnostic and
@@ -365,6 +376,8 @@ def run_workflow_from_files(
     """
     def _load(path: str | Path, label: str) -> CDFTInputState:
         p = Path(path)
+        if is_pyscf_output(p):
+            return CDFTInputState.from_pyscf(p, prefer_hirshfeld=prefer_hirshfeld)
         try:
             return CDFTInputState.from_gaussian(p, prefer_hirshfeld=prefer_hirshfeld)
         except (ValueError, FileNotFoundError):

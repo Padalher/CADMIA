@@ -48,6 +48,11 @@ full = [
     "plotly>=5.0",         # interactive structural plots (HTML)
     "scipy>=1.7",          # convex hull of the cluster (structure morphology)
 ]
+# Free DFT engine for single points (`--engine pyscf`).
+scf = [
+    "pyscf>=2.15",
+    "dftd4>=4.3",
+]
 # Developer tooling (not a user install option).
 dev = [
     "pytest>=6.0",

@@ -1,6 +1,6 @@
 """Diagnosis Agent — deterministic symptom extraction for problematic DFT calculations.
 
-Scans a Gaussian/ORCA output for convergence pathologies (error termination, SCF
+Scans a Gaussian, ORCA or PySCF output for convergence pathologies (error termination, SCF
 failure/oscillation, variational energy collapse, negative or near-zero HOMO-LUMO gap,
 CP-SCF response failure, imaginary frequencies, spin contamination) and produces a structured Diagnosis. The optional LLM layer
 (cadmia.llm.diagnostician) turns the Diagnosis into fix suggestions; this module is
@@ -26,6 +26,7 @@ from cadmia.io.electronic import (
     _parse_orca_orbital_energies,
     _read_lines,
 )
+from cadmia.io.pyscf import parse_pyscf_electronic
 
 
 @dataclass
@@ -223,15 +224,18 @@ def diagnose(filepath: "str | Path", engine: Optional[str] = None) -> Diagnosis:
             ))
         diag.energy_hartree = trace[-1]
 
-    final = (_parse_orca_energy(lines) if detected == "orca"
-             else _parse_gaussian_energy(lines))
+    try:
+        if detected == "pyscf":
+            state = parse_pyscf_electronic(path)
+            final, homo, lumo = state.energy_hartree, state.homo_ev, state.lumo_ev
+        else:
+            final = (_parse_orca_energy(lines) if detected == "orca"
+                     else _parse_gaussian_energy(lines))
+            homo, lumo = _frontier_ev(lines, detected)
+    except (ValueError, IndexError):
+        final = homo = lumo = None
     if final is not None:
         diag.energy_hartree = final
-
-    try:
-        homo, lumo = _frontier_ev(lines, detected)
-    except (ValueError, IndexError):
-        homo = lumo = None
     diag.homo_ev, diag.lumo_ev = homo, lumo
     if homo is not None and lumo is not None:
         diag.gap_ev = lumo - homo

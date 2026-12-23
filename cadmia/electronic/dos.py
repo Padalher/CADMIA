@@ -140,22 +140,15 @@ def dos_from_output(
     n_points: int = 2000,
     energy_range: Optional[Tuple[float, float]] = None,
 ) -> DOSResult:
-    """Compute the total DOS directly from a Gaussian or ORCA output file.
+    """Compute the total DOS directly from a Gaussian, ORCA or PySCF engine output file.
 
     Reads all orbital eigenvalues (occupied + virtual) from the output and broadens
     them. Raises ValueError when the output carries no eigenvalue list.
     """
-    from cadmia.io.electronic import parse_gaussian_electronic, parse_orca_electronic
-    from cadmia.io.gaussian import parse_gaussian_geometry
-    from cadmia.io.orca import parse_orca_geometry
+    from cadmia.io.electronic import load_electronic
 
     p = Path(filepath)
-    try:
-        structure = parse_gaussian_geometry(p)
-        state = parse_gaussian_electronic(p, structure)
-    except ValueError:
-        structure = parse_orca_geometry(p)
-        state = parse_orca_electronic(p, structure)
+    state, _ = load_electronic(p)
 
     alpha = state.alpha_eigenvalues_ev
     if not alpha:
@@ -174,8 +167,10 @@ def dos_from_output(
     except Exception:
         na = nb = None
     if not na:
-        na = sum(1 for e in alpha if homo is not None and e <= homo + 1e-6)
-        nb = sum(1 for e in (beta or []) if homo is not None and e <= homo + 1e-6)
+        top_a = state.homo_alpha_ev if state.homo_alpha_ev is not None else homo
+        top_b = state.homo_beta_ev if state.homo_beta_ev is not None else homo
+        na = sum(1 for e in alpha if top_a is not None and e <= top_a + 1e-6)
+        nb = sum(1 for e in (beta or []) if top_b is not None and e <= top_b + 1e-6)
     return compute_dos(
         alpha, beta, n_alpha_occ=na, n_beta_occ=nb,
         homo_ev=homo, lumo_ev=state.lumo_ev,

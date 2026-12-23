@@ -11,6 +11,7 @@ import numpy as np
 
 from cadmia.agents.cdft_agent import _detect_engine
 from cadmia.io.electronic import _parse_gaussian_spin_sq
+from cadmia.io.pyscf import TERMINATED, read_pyscf_record
 from cadmia.utils.chemistry import bond_distance_range, expected_spin_sq
 
 _SPIN_WARN_REL    = 0.10
@@ -252,12 +253,8 @@ def _check_geometry_optimization(lines: List[str], engine: str) -> CheckResult:
 
 def _check_geometry_sanity(filepath: Path, engine: str) -> CheckResult:
     try:
-        if engine == "gaussian":
-            from cadmia.io.gaussian import parse_gaussian_geometry
-            structure = parse_gaussian_geometry(filepath)
-        else:
-            from cadmia.io.orca import parse_orca_geometry
-            structure = parse_orca_geometry(filepath)
+        from cadmia.io import structure_from_file
+        structure = structure_from_file(filepath, engine=engine)
     except Exception as exc:
         return CheckResult("warning", f"Could not parse geometry for sanity check: {exc}")
 
@@ -302,6 +299,39 @@ def _check_bsse(lines: List[str], engine: str) -> CheckResult:
     )
 
 
+def _pyscf_checks(path: Path, lines: List[str]) -> Dict[str, CheckResult]:
+    """The checks of a PySCF engine output, read from its result record."""
+    ended = any(line.startswith(TERMINATED) for line in lines)
+    error = next((line for line in reversed(lines) if line.startswith("ERROR: ")), "")
+    checks = {
+        "termination": CheckResult("pass", "Normal termination (PySCF).") if ended
+        else CheckResult("fail", error or "No PySCF termination marker found — file may be "
+                                          "incomplete or truncated."),
+        "geometry_optimization": CheckResult("skip", "No geometry optimization in file (single point)."),
+        "frequencies": CheckResult("skip", "No frequency data in file (SP or non-freq calculation)."),
+    }
+    try:
+        record = read_pyscf_record(path)
+    except ValueError as exc:
+        return {**checks, "scf_convergence": CheckResult("warning", str(exc)),
+                "spin_contamination": CheckResult("skip", "No result to read ⟨S²⟩ from."),
+                "geometry_sanity": CheckResult("skip", "No result to read the geometry from.")}
+    if not record["converged"]:
+        scf = CheckResult("fail", "SCF did not converge (PySCF).")
+    elif record.get("stable") is False:
+        scf = CheckResult("warning", "SCF converged, but a lower state still exists after "
+                                     f"{record.get('stability_restarts')} restarts: the energy is "
+                                     "not that of the ground state.")
+    else:
+        scf = CheckResult("pass", "SCF converged"
+                          + (", stable solution (PySCF)." if record.get("stable") else " (PySCF)."))
+    mult, s2 = int(record["multiplicity"]), record.get("spin_sq")
+    spin = (CheckResult("pass", "Closed-shell singlet — no spin contamination.") if s2 is None
+            else _evaluate_spin(s2, expected_spin_sq(mult), mult))
+    return {**checks, "scf_convergence": scf, "spin_contamination": spin,
+            "geometry_sanity": _check_geometry_sanity(path, "pyscf")}
+
+
 def run(
     filepath: str | Path,
     engine: Optional[str] = None,
@@ -312,9 +342,9 @@ def run(
     Parameters
     ----------
     filepath:
-        Path to the Gaussian or ORCA .out/.log file.
+        Path to the Gaussian, ORCA or PySCF .out/.log file.
     engine:
-        'gaussian' or 'orca'. Auto-detected from file content when omitted.
+        'gaussian', 'orca' or 'pyscf'. Auto-detected from file content when omitted.
     check_bsse:
         Enable BSSE check. Should only be True for adsorption calculations.
     """
@@ -322,16 +352,16 @@ def run(
     detected = engine or _detect_engine(path)
     lines = _read_lines(path)
 
-    checks: Dict[str, CheckResult] = {
+    checks: Dict[str, CheckResult] = _pyscf_checks(path, lines) if detected == "pyscf" else {
         "termination":        _check_termination(lines, detected),
         "scf_convergence":    _check_scf_convergence(lines, detected),
         "spin_contamination": _check_spin_contamination(lines, detected),
         "geometry_optimization": _check_geometry_optimization(lines, detected),
         "frequencies":        _check_frequencies(lines, detected),
         "geometry_sanity":    _check_geometry_sanity(path, detected),
-        "bsse":               _check_bsse(lines, detected) if check_bsse
-                              else CheckResult("skip", "BSSE check not requested (adsorption calculations only)."),
     }
+    checks["bsse"] = (_check_bsse(lines, detected) if check_bsse else
+                      CheckResult("skip", "BSSE check not requested (adsorption calculations only)."))
 
     statuses = {c.status for c in checks.values()}
     if "fail" in statuses:
@@ -378,6 +408,8 @@ def geometry_converged(filepath: "str | Path", engine: Optional[str] = None) -> 
     """
     path = Path(filepath)
     detected = engine or _detect_engine(path)
+    if detected == "pyscf":
+        return None
     result = _check_geometry_optimization(_read_lines(path), detected)
     if result.status == "skip":
         return None

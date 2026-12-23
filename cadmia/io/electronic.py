@@ -10,6 +10,7 @@ import numpy as np
 
 from cadmia.core import ElectronicState, Structure
 from cadmia.core.units import AU_DIPOLE_TO_DEBYE, HARTREE_TO_EV
+from cadmia.io.pyscf import is_pyscf_output, parse_pyscf_electronic, read_pyscf_record
 
 
 def _read_lines(filepath: str | Path) -> List[str]:
@@ -296,10 +297,10 @@ def sniff_native_engine(path: Path) -> "tuple[bool, bool]":
 
 
 def load_electronic(path: "str | Path") -> "tuple[ElectronicState, str]":
-    """Parse geometry + electronic state from a Gaussian or ORCA output.
+    """Parse geometry + electronic state from a Gaussian, ORCA or PySCF engine output.
 
-    Returns (ElectronicState, engine). Tries Gaussian first, then ORCA. This is the single
-    dispatch point shared by the analysis, stability, rank and BDE agents.
+    Returns (ElectronicState, engine). Tries PySCF by its banner, then Gaussian, then ORCA.
+    This is the single dispatch point shared by the analysis, stability, rank and BDE agents.
 
     A file that carries an ORCA/Gaussian banner but whose native parser raises ``ValueError``
     is a broken/unsupported output: that error is re-raised. Any other file raises
@@ -309,6 +310,8 @@ def load_electronic(path: "str | Path") -> "tuple[ElectronicState, str]":
     from cadmia.io.orca import parse_orca_geometry
 
     file_path = Path(path)
+    if is_pyscf_output(file_path):
+        return parse_pyscf_electronic(file_path), "pyscf"
     is_orca, is_gaussian = sniff_native_engine(file_path)
 
     try:
@@ -441,6 +444,13 @@ def parse_level_of_theory(path: "str | Path") -> "dict[str, Optional[str]]":
     unreadable file yields an all-``None`` signature rather than raising: a consistency check
     must never abort the analysis it is only advising.
     """
+    if is_pyscf_output(path):
+        try:
+            record = read_pyscf_record(path)
+        except ValueError:
+            return dict(_NO_LEVEL)
+        return {"basis": _norm_level(record["basis"]), "dispersion": record["dispersion"],
+                "functional": _canonical_functional(record["functional"]), "solvent": "gas"}
     try:
         lines = _read_lines(path)
     except OSError:
@@ -490,6 +500,12 @@ def parse_level_of_theory(path: "str | Path") -> "dict[str, Optional[str]]":
 def engine_keywords(path: "str | Path") -> Optional[str]:
     """The keyword line the engine echoed: ORCA's `! …` lines, or the first line of the
     Gaussian route. It is the level of theory exactly as the calculation was asked for."""
+    if is_pyscf_output(path):
+        try:
+            record = read_pyscf_record(path)
+        except ValueError:
+            return None
+        return " ".join(["PySCF", record["functional"], record["basis"], record["dispersion"]])
     try:
         lines = _read_lines(path)
     except OSError:

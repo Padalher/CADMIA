@@ -14,6 +14,7 @@ from typing import List, Optional
 
 _TERMINATION = {
     "gaussian": ("Normal termination",),
+    "pyscf": ("CADMIA PySCF engine terminated normally",),
     "orca": ("****ORCA TERMINATED NORMALLY****", "ORCA TERMINATED NORMALLY"),
 }
 
@@ -65,10 +66,14 @@ def _parse_one(path: Path, engine: Optional[str]):
     from cadmia.agents.cdft_agent import _detect_engine
     from cadmia.io.gaussian import parse_gaussian_geometry
     from cadmia.io.orca import parse_orca_geometry
+    from cadmia.io.pyscf import parse_pyscf_electronic
     from cadmia.io.electronic import parse_gaussian_electronic, parse_orca_electronic
 
     eng = engine or _detect_engine(path)
-    if eng == "orca":
+    if eng == "pyscf":
+        state = parse_pyscf_electronic(path)
+        structure = state.structure
+    elif eng == "orca":
         structure = parse_orca_geometry(path)
         state = parse_orca_electronic(path, structure)
     else:

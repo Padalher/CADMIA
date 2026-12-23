@@ -10,6 +10,7 @@ from typing import Dict, List, Optional, Tuple
 
 from cadmia.cdft.acid_base import classify_acid_base, scaled_threshold, summarize as acid_base_summary
 from cadmia.cdft.workflow import CDFTInputState, CDFTWorkflowResult, run_cdft_workflow
+from cadmia.io.pyscf import is_pyscf_output
 from cadmia.io.xyz import extxyz_block
 
 _AMPHIPHILIC_THRESHOLD = 0.02
@@ -81,7 +82,7 @@ def _r(v: Optional[float], n: int = 6) -> Optional[float]:
 
 
 def _detect_engine(filepath: Path) -> str:
-    """Detect 'gaussian' or 'orca' from file content.
+    """Detect 'gaussian', 'orca' or 'pyscf' from file content.
 
     Only the first 16 KB are read, so the ASCII banner 'O   R   C   A' is what usually
     identifies ORCA; 'FINAL SINGLE POINT ENERGY' and 'ORBITAL ENERGIES' cover short outputs.
@@ -97,6 +98,8 @@ def _detect_engine(filepath: Path) -> str:
         "Gaussian, Inc.",
         "This is part of the Gaussian",
     )
+    if is_pyscf_output(filepath):
+        return "pyscf"
     try:
         with open(filepath, "r", encoding="utf-8", errors="replace") as f:
             content = f.read(16384)
@@ -258,7 +261,7 @@ def run(
     cluster:
         Cluster label (e.g. 'Al2TiO5'). Defaults to the parent directory name.
     engine:
-        'gaussian' or 'orca'. Auto-detected from file content when omitted.
+        'gaussian', 'orca' or 'pyscf'. Auto-detected from file content when omitted.
     """
     p_n   = Path(path_n)
     p_np1 = Path(path_np1)
@@ -269,13 +272,14 @@ def run(
         if not p_n.exists():
             raise FileNotFoundError(f"State-N file for CDFT not found: {p_n}")
         is_orca, is_gaussian = sniff_native_engine(p_n)
-        if not is_orca and not is_gaussian:
+        if not is_orca and not is_gaussian and not is_pyscf_output(p_n):
             raise ValueError(
-                f"CDFT needs a native parser (ORCA/Gaussian); {p_n} matches neither."
+                f"CDFT needs a native parser (ORCA/Gaussian/PySCF); {p_n} matches none."
             )
 
     detected = engine or _detect_engine(p_n)
-    loader = CDFTInputState.from_gaussian if detected == "gaussian" else CDFTInputState.from_orca
+    loader = {"gaussian": CDFTInputState.from_gaussian,
+              "pyscf": CDFTInputState.from_pyscf}.get(detected, CDFTInputState.from_orca)
 
     state_n   = loader(p_n)
     state_np1 = loader(p_np1)

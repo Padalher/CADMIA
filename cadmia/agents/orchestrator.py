@@ -117,13 +117,8 @@ def _extract_cluster_xyz(n_output: Path, dest: Path, engine: Optional[str]) -> P
     Using the output (not a hand-made .xyz) guarantees the same atom ordering as the
     CDFT sites, which is what the geometry agent needs.
     """
-    from cadmia.agents.cdft_agent import _detect_engine
-    eng = engine or _detect_engine(n_output)
-    if eng == "orca":
-        from cadmia.io.orca import parse_orca_geometry as parse
-    else:
-        from cadmia.io.gaussian import parse_gaussian_geometry as parse
-    structure = parse(n_output)
+    from cadmia.io import structure_from_file
+    structure = structure_from_file(n_output, engine=engine)
     atomic_write_text(dest, structure.to_xyz(comment=dest.stem))
     return dest
 

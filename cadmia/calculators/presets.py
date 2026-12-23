@@ -104,10 +104,11 @@ def apply_preset(params: CalcParams, name: str, *, engine: str = "orca") -> Calc
 
     For ORCA the print flags accumulate in ``orca_output_flags`` and the simple keywords
     in ``extra_orca``; for Gaussian the population keywords are folded into ``extra_gaussian``
-    as ``pop=(...)``. ``none`` returns *params* unchanged.
+    as ``pop=(...)``. ``none`` and the pyscf engine, which always writes its charges, return
+    *params* unchanged.
     """
     preset = get_preset(name)
-    if preset.name == "none":
+    if preset.name == "none" or engine == "pyscf":
         return params
 
     if engine == "gaussian":

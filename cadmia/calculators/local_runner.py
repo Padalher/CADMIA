@@ -7,10 +7,12 @@ take the whole machine without oversubscribing it.
 """
 from __future__ import annotations
 
+import importlib.util
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Optional, Tuple
@@ -47,7 +49,14 @@ _MIN_ENGINE_SIZE = 5_000_000
 
 
 def find_engine(engine: str, explicit_path: Optional[str] = None) -> Path:
-    """Locate the ORCA or Gaussian binary; raise LocalRunnerError with guidance."""
+    """Locate the ORCA or Gaussian binary, or the Python that runs PySCF; raise
+    LocalRunnerError with guidance."""
+    if engine == "pyscf":
+        missing = [m for m in ("pyscf", "dftd4") if importlib.util.find_spec(m) is None]
+        if missing:
+            raise LocalRunnerError(f"{' and '.join(missing)} not installed. "
+                                   "Run: pip install \"cadmia[scf]\"")
+        return Path(sys.executable)
     if explicit_path:
         path = Path(explicit_path)
         if path.is_dir():
@@ -89,8 +98,13 @@ def run_job(
     binary = find_engine(engine, engine_path)
     workdir = input_file.parent.resolve()
 
-    if engine == "orca":
-        cmd: list[str] = [str(binary), input_file.name]
+    env = None
+    if engine == "pyscf":
+        cmd: list[str] = [str(binary), "-P", "-m", "cadmia.calculators.pyscf_engine", input_file.name]
+        stdin = None
+        env = {**os.environ, "PYTHONPATH": os.pathsep.join(os.path.abspath(p) for p in sys.path if p)}
+    elif engine == "orca":
+        cmd = [str(binary), input_file.name]
         stdin = None
     else:
         cmd = [str(binary)]
@@ -100,7 +114,7 @@ def run_job(
     try:
         with open(output_file, "wb") as out:
             proc = subprocess.Popen(
-                cmd, cwd=workdir, stdin=stdin, stdout=out,
+                cmd, cwd=workdir, stdin=stdin, stdout=out, env=env,
                 stderr=subprocess.STDOUT, start_new_session=True,
             )
             try:
