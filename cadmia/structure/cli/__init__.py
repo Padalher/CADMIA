@@ -17,6 +17,7 @@ from cadmia.io.cube import parse_cube
 from cadmia.io.figures import FIGURE_FORMATS, FIGURE_WIDTHS_IN, resolve_format
 from cadmia.io.gaussian import parse_gaussian_geometry
 from cadmia.io.orca import parse_orca_geometry
+from cadmia.io.pyscf import is_pyscf_output, parse_pyscf_geometry
 from cadmia.io.xyz import parse_xyz, parse_xyz_database
 from cadmia.structure.reports import write_batch_report, write_report
 from cadmia.structure.structural.analyzer import analyze_structure
@@ -153,6 +154,8 @@ def _parse_structure(path: str | Path):
     if suffix == ".cube":
         return parse_cube(file_path).structure
     if suffix in {".out", ".log"}:
+        if is_pyscf_output(file_path):
+            return parse_pyscf_geometry(file_path)
         try:
             return parse_gaussian_geometry(file_path)
         except ValueError:

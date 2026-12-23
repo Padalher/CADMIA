@@ -10,6 +10,7 @@ from typing import List, Optional, Tuple
 
 from cadmia.agents.validation_agent import validate_output_summary as _validate_output
 from cadmia.calculators.params import CalcParams
+from cadmia.calculators.pyscf_engine import INPUT_MARK
 from cadmia.config import HPCProfile
 from cadmia.core.sidecar import atomic_write_text, file_lock, read_json
 from cadmia.io.xyz import EXTXYZ_FORMAT, comment_info
@@ -137,12 +138,14 @@ _ORCA_INPUT_MARKERS     = ("%pal", "%maxcore", "* xyz", "*xyz")
 
 
 def _engine_from_input(path: Path) -> str:
-    """Detect 'gaussian' or 'orca' from the content of an engine input file."""
+    """Detect 'gaussian', 'orca' or 'pyscf' from the content of an engine input file."""
     try:
         head = path.read_text(encoding="utf-8", errors="replace")[:4000].lower()
     except OSError as exc:
         raise ValueError(f"Cannot read {path.name} to detect its engine: {exc}")
 
+    if head.startswith(INPUT_MARK.lower()):
+        return "pyscf"
     if any(m in head for m in _GAUSSIAN_INPUT_MARKERS):
         return "gaussian"
     if any(m in head for m in _ORCA_INPUT_MARKERS):
@@ -230,7 +233,7 @@ def prepare(
     ----------
     jobs_source : a .xyz/.out/.log/.inp/.gjf file, a directory, or a list of paths.
     params      : CalcParams for the generated inputs (default: CalcParams()).
-    engine      : "orca" or "gaussian" for the inputs written (default: orca). The parser
+    engine      : "orca", "gaussian" or "pyscf" for the inputs written (default: orca). The parser
                   for a source .out/.log is auto-detected from the file, not from this.
     output_dir  : directory where generated inputs are written.
     overwrite   : regenerate an input even if the target file already exists.
@@ -344,6 +347,10 @@ def prepare_cdft(
             from cadmia.calculators.gaussian import write_gjf
             write_gjf(structure.atoms, structure.positions, sp, target,
                       title=f"{xyz.stem} {label}")
+        elif engine == "pyscf":
+            from cadmia.calculators.pyscf_engine import write_pyscf_input
+            write_pyscf_input(structure.atoms, structure.positions, sp, target,
+                              title=f"{xyz.stem} {label}")
         else:
             from cadmia.calculators.orca import write_inp
             write_inp(structure.atoms, structure.positions, sp, target,
@@ -665,6 +672,10 @@ def _write_input(structure, engine: str, params: CalcParams, target: Path) -> Pa
         from cadmia.calculators.orca import write_inp
         return write_inp(structure.atoms, structure.positions, params,
                          target, title=target.stem)
+    if engine == "pyscf":
+        from cadmia.calculators.pyscf_engine import write_pyscf_input
+        return write_pyscf_input(structure.atoms, structure.positions, params,
+                                 target, title=target.stem)
     from cadmia.calculators.gaussian import write_gjf
     return write_gjf(structure.atoms, structure.positions, params,
                      target, title=target.stem)

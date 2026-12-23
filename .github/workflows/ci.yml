@@ -81,10 +81,10 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Install (full + dev)
+      - name: Install (full + scf + dev)
         run: |
           python -m pip install --upgrade pip
-          pip install -e ".[full,dev]"
+          pip install -e ".[full,scf,dev]"
 
       - name: Test
         run: pytest tests/ -q -rs

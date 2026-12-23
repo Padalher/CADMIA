@@ -46,7 +46,7 @@ Argumento:
   ARCHIVOS              Salidas .out/.log (uno o varios).
 
 Opciones:
-  --engine MOTOR        gaussian | orca (autodetectado por archivo si se omite).
+  --engine MOTOR        gaussian | orca | pyscf (autodetectado por archivo si se omite).
   --functional TEXTO    Registra este funcional en vez del que dice el output.
   --basis TEXTO         Registra esta base en vez de la del output.
   --dispersion TEXTO    Registra esta dispersión en vez de la del output.
@@ -74,7 +74,7 @@ Argumento:
   ARCHIVO               Salida Gaussian/ORCA (cualquier extensión; típicamente .out o .log).
 
 Opciones:
-  --engine MOTOR        gaussian | orca — fuerza el motor si la autodetección fallara.
+  --engine MOTOR        gaussian | orca | pyscf — fuerza el motor si la autodetección fallara.
   --output, -o ARCHIVO  .xyz de salida (por defecto: <archivo>.xyz junto al origen).
   --comment TEXTO       Línea de comentario del .xyz (línea 2); sustituye a la energía.
   --steps               Escribe TODOS los pasos de una optimización, no solo la última
@@ -488,7 +488,7 @@ Opciones:
   --np1 ARCHIVO      Salida SCF con N+1 electrones, anión (ídem).
   --nm1 ARCHIVO      Salida SCF con N-1 electrones, catión (ídem).
   --cluster TEXTO    Etiqueta del cúmulo (por defecto: directorio padre).
-  --engine {gaussian,orca}   Motor; autodetectado del contenido si se omite.
+  --engine {gaussian,orca,pyscf}   Motor; autodetectado del contenido si se omite.
   --output, -o ARCHIVO       Escribe el JSON de salida a un archivo (sin -o, --no-table lo
                              imprime en pantalla).
   --report, -r ARCHIVO  Escribe además el reporte completo
@@ -533,7 +533,7 @@ Argumentos:
   ARCHIVOS...        Uno o más archivos de salida (.out/.log).
 
 Opciones:
-  --engine {gaussian,orca}   Motor; autodetectado si se omite.
+  --engine {gaussian,orca,pyscf}   Motor; autodetectado si se omite.
   --bsse             Verifica la corrección BSSE (solo cálculos de adsorción).
   --output, -o ARCHIVO       Escribe el reporte JSON a un archivo.
   --no-table         Omite la tabla; emite solo JSON.
@@ -646,7 +646,7 @@ Argumentos:
   ARCHIVO               Salida .out/.log a diagnosticar.
 
 Opciones:
-  --engine MOTOR        gaussian | orca (autodetectado si se omite).
+  --engine MOTOR        gaussian | orca | pyscf (autodetectado si se omite).
   --no-llm              Solo síntomas; omite las sugerencias del LLM (experimentales).
   --language es|en      Idioma de las sugerencias (por defecto: es).
   --output, -o ARCHIVO  Escribe el diagnóstico JSON.
@@ -899,8 +899,9 @@ explícita SOBRESCRIBE el valor de la etapa (base, funcional, salidas). El nivel
 a TODAS las geometrías del lote — para cargas distintas por archivo, genera por separado.
 
 Opciones (todas opcionales; sobrescriben la etapa):
-  --engine MOTOR        orca | gaussian — motor para el que se escribe el input; ambos
-                        salen como .inp (def.: orca).
+  --engine MOTOR        orca | gaussian | pyscf — motor para el que se escribe el input;
+                        todos salen como .inp (def.: orca). pyscf es libre y hace solo
+                        puntos simples: etapas cdft y char (pip install "cadmia[scf]").
   --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/auto;
                         las etapas screen-* usan def2-SVP salvo que pases --basis).
                         auto = d4, salvo funcionales con dispersión propia (wB97X-D3…),
@@ -964,7 +965,8 @@ Acepta .inp/.gjf directamente, o los .xyz que escribe `cadmia geometry`
 
 Opciones principales:
   --jobs RUTA           Input, .xyz o directorio con ellos (requerido).
-  --engine MOTOR        gaussian | orca (auto por extensión; .xyz → orca).
+  --engine MOTOR        gaussian | orca | pyscf (auto por contenido; .xyz → orca). pyscf hace
+                        solo puntos simples (--task sp) y no usa --engine-path.
   --engine-path RUTA    Directorio de ORCA o binario g16 (def.: PATH).
                         ORCA paralelo REQUIERE la ruta absoluta — esta opción
                         la resuelve por ti.

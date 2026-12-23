@@ -160,6 +160,9 @@ digit against Multiwfn (section 5). The engine is detected from the file content
 A file that is neither ORCA nor Gaussian is rejected with a clear error; it is
 never half-read.
 
+For single points (the CDFT triplet and the characterization) there is also a free
+engine, PySCF, installed with pip and without a licence (section 7, "Free engine").
+
 Internal layers (cadmia/ package):
 
     core/         Common types: Structure, Atom/Bond/Cell, ElectronicState,
@@ -183,6 +186,8 @@ Two installation options, depending on what you need:
     CDFT, geometries, database and reports.
   - Complete ([full]): adds the optional dependencies for figures (matplotlib),
     interactive plots (plotly) and convex-hull shape descriptors (scipy).
+  - Free engine ([scf]): adds PySCF and D4 to calculate without ORCA or Gaussian. It
+    combines with the previous one: "cadmia[full,scf]".
 
 Requirement: Python >= 3.11. A virtual environment is ALWAYS recommended (on many
 modern Linux systems, pip even refuses the global install with
@@ -756,14 +761,34 @@ BOTH engines get .inp. The extension is a CADMIA convention, not a requirement:
 ORCA takes the filename as an argument and Gaussian reads its input from stdin,
 so it does not care what the file is called (`.gjf` is a GaussView habit). That
 is why the engine of a ready input is read from its CONTENT — `%chk`/`%mem`/
-`%nprocshared` mark it as Gaussian; `!`, `%pal`, `%maxcore` or `* xyz` as ORCA —
-and not from its name, which cannot tell them apart. Existing `.gjf` files are
+`%nprocshared` mark it as Gaussian; `!`, `%pal`, `%maxcore` or `* xyz` as ORCA;
+the first line `# CADMIA-PySCF` as PySCF — and not from its name, which cannot tell them apart. Existing `.gjf` files are
 still accepted unchanged.
 
 Dispersion on Gaussian: Gaussian 16 implements GD2/GD3/GD3BJ/PFD but has NO
 native D4. Since the CADMIA default is D4 (meant for ORCA), `--engine gaussian`
 requires an explicit `--dispersion d3bj` (or `none`); otherwise the command fails
 with a clear error instead of writing an input Gaussian would reject at startup.
+
+Free engine (PySCF): `--engine pyscf` in `prepare` and `run` does single points with
+PySCF [4], without ORCA or Gaussian. Install it with `pip install "cadmia[scf]"`:
+
+    cadmia prepare cdft cluster.xyz --engine pyscf --nprocs 6 -o ./cdft/
+    cadmia run --jobs ./cdft/ -o ./cdft/
+    cadmia cdft --n cdft/cluster_N.out --np1 cdft/cluster_anion.out \
+                --nm1 cdft/cluster_cation.out --report cdft.txt
+
+What it does: gas-phase DFT with density fitting and D4, Hirshfeld and Mulliken charges,
+eigenvalues and dipole moment. For an open shell it checks that the SCF solution is
+stable and, if a lower state exists, restarts from it: an ion can converge to an excited
+state without any warning, and that changes the ionization potential and the whole CDFT.
+What it does not do: optimizations, frequencies, solvent, D3(BJ), functionals with their
+own dispersion or -3c composites; `prepare` refuses them with a message. Do not mix
+PySCF states with ORCA or Gaussian states in one analysis.
+
+Hirshfeld charges depend on the free atom taken as reference, and each program uses its
+own: they differ from ORCA's by a few hundredths of e, but that difference almost cancels
+in the Fukui functions, which are differences of charges.
 
 Why there are TWO Opt/Freq pairs (screen-* and opt/freq): a Freq is only
 meaningful on a geometry optimized at the SAME level, and the level includes the
@@ -934,6 +959,8 @@ REFERENCES (7)
 [3] S. Grimme, S. Ehrlich, L. Goerigk. "Effect of the damping function in
     dispersion corrected density functional theory." J. Comput. Chem. 2011, 32,
     1456–1465.
+[4] Q. Sun, X. Zhang, S. Banerjee, et al. "Recent developments in the PySCF program
+    package." J. Chem. Phys. 2020, 153, 024109.
 
 
 ====================================================================
@@ -2321,7 +2348,7 @@ JUSTIFICATION AND BIBLIOGRAPHY
   correction follows Grimme's D3 scheme [3], with Becke-Johnson damping D3(BJ)
   when requested [4].
 - Engines. Inputs are generated for Gaussian 16 [5] and ORCA [6], the two
-  supported electronic-structure engines.
+  supported electronic-structure engines, and for PySCF in single points.
 
 LIMITATIONS (WHAT IT DOES NOT DO)
 - It does not choose the level of theory for you: it prepares it with the given

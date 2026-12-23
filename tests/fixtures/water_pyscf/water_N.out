@@ -1,0 +1,28 @@
+CADMIA PySCF engine (CADMIA 0.3.2)
+
+water N
+level: PBE0 def2-SVP d4, density fitting, grid level 4
+Charge = 0  Multiplicity = 1
+10 electrons, 24 basis functions, 1 threads
+
+SCF in def2-SVP
+  iter         energy (Eh)     gradient
+     1       -76.1978704939     6.52e-01
+     2       -76.1505446468     8.29e-01
+     3       -76.2761820887     2.22e-02
+     4       -76.2762688946     2.73e-03
+     5       -76.2762701612     3.40e-04
+     6       -76.2762701841     8.58e-06
+     7       -76.2762701841     1.13e-06
+  converged: -76.2762701841 Eh in 1 s
+
+Dispersion energy         -0.0001563219 Eh
+Total energy             -76.2764265060 Eh
+
+  atom       Hirshfeld     Mulliken
+    1 O      -0.331623    -0.306175
+    2 H       0.165812     0.153087
+    3 H       0.165812     0.153087
+
+CADMIA-PYSCF-RESULT {"engine_version": "PySCF 2.15.1", "title": "water N", "atoms": ["O", "H", "H"], "positions_angstrom": [[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]], "charge": 0, "multiplicity": 1, "functional": "PBE0", "basis": "def2-SVP", "dispersion": "d4", "converged": true, "stable": null, "stability_restarts": 0, "energy_hartree": -76.27642650600471, "dispersion_hartree": -0.00015632190334581518, "spin_sq": null, "n_alpha": 5, "n_beta": 5, "alpha_eigenvalues_ev": [-522.2287401423181, -27.432985733956034, -14.439350675352676, -10.349710852147856, -8.310110468209245, 1.7754342968749055, 3.921039566246773, 15.867838648388181, 17.512910234998998, 25.60121845905419, 25.8019867428729, 28.038188962937557, 30.197794225754297, 36.86399035881768, 38.76513208669396, 42.50669215733721, 49.014249196986796, 61.053882259851214, 62.1594236021966, 80.98573138570048, 82.33925646862575, 87.3070867405627, 95.93668645642585, 104.65631794210547], "beta_eigenvalues_ev": null, "charges": {"hirshfeld": [-0.33162334991867937, 0.16581164637911705, 0.16581164637911439], "mulliken": [-0.3061747722481858, 0.15308738612409312, 0.15308738612408557]}, "dipole_debye": [-3.614083904178947e-16, 1.9188956675925508e-14, -2.010061452270813]}
+CADMIA PySCF engine terminated normally

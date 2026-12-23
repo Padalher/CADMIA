@@ -24,7 +24,7 @@ Correo:       pablo.alvarez@padalher.com
 --------------------------------------------------------------------
 
 Programa CLI para el estudio de reactividad y adsorción en nanocúmulos
-mediante química cuántica (Gaussian 16, ORCA 6), con núcleo de datos
+mediante química cuántica (Gaussian 16, ORCA 6, PySCF), con núcleo de datos
 común y trazabilidad científica completa. CADMIA es un programa único
 expuesto a través del comando `cadmia` con subcomandos.
 
@@ -159,6 +159,9 @@ dígito contra Multiwfn (sección 5). El motor se detecta por el contenido del
 archivo. Un archivo que no es de ORCA ni de Gaussian se rechaza con un error claro;
 no se lee a medias.
 
+Para los puntos simples (el trío de la CDFT y la caracterización) hay además un motor
+libre, PySCF, que se instala con pip y no pide licencia (sección 7, «Motor libre»).
+
 Capas internas (paquete cadmia/):
 
     core/         Tipos comunes: Structure, Atom/Bond/Cell, ElectronicState,
@@ -182,6 +185,8 @@ Hay dos opciones de instalación, según para qué la quieras:
     CDFT, geometrías, base de datos y reportes.
   - Completa ([full]): añade las dependencias opcionales para figuras (matplotlib),
     gráficas interactivas (plotly) y descriptores de forma por envolvente convexa (scipy).
+  - Motor libre ([scf]): añade PySCF y D4 para calcular sin ORCA ni Gaussian. Se combina
+    con la anterior: "cadmia[full,scf]".
 
 Requisito: Python >= 3.11. Se recomienda SIEMPRE un entorno virtual (en muchos Linux
 modernos, además, pip rechaza la instalación global con "externally-managed-environment").
@@ -787,7 +792,7 @@ requisito: ORCA recibe el nombre del archivo como argumento y Gaussian lee su
 input por la entrada estándar, así que le da igual cómo se llame (`.gjf` es una
 costumbre de GaussView). Por eso el motor de un input ya hecho se deduce de su
 CONTENIDO — `%chk`/`%mem`/`%nprocshared` lo delatan como Gaussian; `!`, `%pal`,
-`%maxcore` o `* xyz` como ORCA — y no de su nombre, que no puede distinguirlos.
+`%maxcore` o `* xyz` como ORCA; la primera línea `# CADMIA-PySCF`, PySCF — y no de su nombre, que no puede distinguirlos.
 Los `.gjf` que ya tengas se siguen aceptando sin cambios.
 
 Dispersión en Gaussian: Gaussian 16 implementa GD2/GD3/GD3BJ/PFD, pero NO tiene
@@ -795,6 +800,26 @@ D4 nativo. Como el valor por defecto de CADMIA es D4 (pensado para ORCA), al
 pedir `--engine gaussian` hay que elegir explícitamente `--dispersion d3bj` (o
 `none`); si no, el comando falla con un error claro en vez de escribir un input
 que Gaussian rechazaría al arrancar.
+
+Motor libre (PySCF): `--engine pyscf` en `prepare` y `run` hace puntos simples con
+PySCF [4], sin ORCA ni Gaussian. Se instala con `pip install "cadmia[scf]"`:
+
+    cadmia prepare cdft cumulo.xyz --engine pyscf --nprocs 6 -o ./cdft/
+    cadmia run --jobs ./cdft/ -o ./cdft/
+    cadmia cdft --n cdft/cumulo_N.out --np1 cdft/cumulo_anion.out \
+                --nm1 cdft/cumulo_cation.out --report cdft.txt
+
+Qué hace: DFT en fase gas con ajuste de densidad y D4, cargas de Hirshfeld y Mulliken,
+eigenvalores y momento dipolar. En capa abierta comprueba que la solución SCF sea estable
+y, si existe un estado más bajo, reinicia desde él: un ion puede converger a un estado
+excitado sin ningún aviso, y eso cambia el potencial de ionización y toda la CDFT. Qué no
+hace: optimizaciones, frecuencias, solvente, D3(BJ), funcionales con dispersión propia ni
+compuestos -3c; `prepare` lo rechaza con un mensaje. No mezcles en un mismo análisis
+estados de PySCF con estados de ORCA o Gaussian.
+
+Las cargas de Hirshfeld dependen del átomo libre de referencia y cada programa usa el
+suyo: difieren de las de ORCA en algunas centésimas de e, pero esa diferencia casi se
+cancela en las funciones de Fukui, que son restas de cargas.
 
 Por qué hay DOS parejas Opt/Freq (screen-* y opt/freq): una Freq sólo tiene
 sentido sobre una geometría optimizada AL MISMO NIVEL, y el nivel incluye el
@@ -964,6 +989,8 @@ REFERENCIAS (7)
 [3] S. Grimme, S. Ehrlich, L. Goerigk. "Effect of the damping function in
     dispersion corrected density functional theory." J. Comput. Chem. 2011, 32,
     1456–1465.
+[4] Q. Sun, X. Zhang, S. Banerjee, et al. "Recent developments in the PySCF program
+    package." J. Chem. Phys. 2020, 153, 024109.
 
 
 ====================================================================
@@ -2415,7 +2442,7 @@ JUSTIFICACIÓN Y BIBLIOGRAFÍA
   dispersión sigue el esquema D3 de Grimme [3], con amortiguamiento de
   Becke-Johnson D3(BJ) cuando se solicita [4].
 - Motores. Se generan inputs para Gaussian 16 [5] y ORCA [6], los dos motores de
-  estructura electrónica soportados.
+  estructura electrónica soportados, y para PySCF en los puntos simples.
 
 LIMITACIONES (QUÉ NO HACE)
 - No elige el nivel de teoría por ti: lo prepara con los parámetros dados.

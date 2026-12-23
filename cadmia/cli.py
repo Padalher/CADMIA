@@ -227,7 +227,7 @@ def _attach_nuclear_fukui(result, path_np1, path_nm1, path_n, top: int,
               help="SCF output file with N-1 electrons (cation).")
 @click.option("--cluster", default="", show_default=False,
               help="Cluster label for the report and the database. Defaults to the parent directory name.")
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Calculation engine. Auto-detected from file content when omitted.")
 @click.option("--output", "-o", default=None, type=click.Path(),
               help="Write JSON output to this file (with --no-table and no -o, the JSON "
@@ -373,7 +373,7 @@ def cdft_command(
 
 @main.command("validate")
 @click.argument("files", nargs=-1, required=True, type=click.Path(exists=True))
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Calculation engine. Auto-detected when omitted.")
 @click.option("--bsse", is_flag=True,
               help="Check for BSSE correction (adsorption calculations only).")
@@ -948,8 +948,9 @@ def _calc_params(**kwargs):
 @click.option("--jobs", "jobs_source", required=True, type=click.Path(exists=True),
               help="Input file (.gjf/.inp), an .xyz, or a directory of them "
                    "(.xyz files are converted to inputs first).")
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
-              help="Engine; auto-detected from extension (.xyz defaults to orca).")
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
+              help="Engine; auto-detected from the input (.xyz defaults to orca). pyscf is free "
+                   "software (pip install 'cadmia[scf]') and does single points only (--task sp).")
 @click.option("--engine-path", default=None, type=click.Path(),
               help="Path to the ORCA installation dir or g16 binary (default: PATH).")
 @click.option("--task", type=click.Choice(["sp", "opt", "freq", "opt+freq"]),
@@ -1045,9 +1046,10 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
 @main.command("prepare")
 @click.argument("stage", type=click.Choice(sorted(_STAGE_TOKENS)))
 @click.argument("geometries", nargs=-1, type=click.Path(exists=True))
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default="orca",
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default="orca",
               show_default=True,
-              help="Engine the generated inputs are written for (both get .inp).")
+              help="Engine the generated inputs are written for (all get .inp). pyscf is free "
+                   "software and does single points only: stages cdft and char.")
 @click.option("--functional", default="PBE0", show_default=True,
               help="DFT functional (overrides the stage).")
 @click.option("--basis", default="def2-TZVP", show_default=True,
@@ -2358,7 +2360,7 @@ def _echo_diagnosis(diag) -> None:
 
 @main.command("diagnose")
 @click.argument("output_files", nargs=-1, required=True, type=click.Path(exists=True))
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Calculation engine. Auto-detected when omitted.")
 @click.option("--no-llm", is_flag=True,
               help="Symptoms only; skip the LLM fix suggestions.")
@@ -2506,7 +2508,7 @@ def doctor_command(db_path) -> None:
 
     Exits with code 1 if any required check fails; warnings (optional features) do not fail.
     """
-    import importlib
+    import importlib.util
     import importlib.metadata as importlib_metadata
     import shutil
     import sys
@@ -2603,6 +2605,10 @@ def doctor_command(db_path) -> None:
             report(WARN, tool, f"{found} — looks like the GNOME screen reader, not ORCA QC")
             continue
         report(OK if found else WARN, tool, found or f"not found — {feature} unavailable")
+    missing = [m for m in ("pyscf", "dftd4") if importlib.util.find_spec(m) is None]
+    report(WARN if missing else OK, "pyscf",
+           f"{' and '.join(missing)} not installed — PySCF engine unavailable "
+           "(pip install \"cadmia[scf]\")" if missing else "PySCF engine (cadmia[scf])")
 
     click.echo("\nSLURM scheduler (for cadmia submit / monitor):")
     sbatch = shutil.which("sbatch")
@@ -2677,7 +2683,7 @@ def init_command(directory, name, no_db, overwrite) -> None:
 
 @main.command("import")
 @click.argument("files", nargs=-1, required=True, type=click.Path(exists=True))
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Calculation engine. Auto-detected per file when omitted.")
 @click.option("--functional", default=None, help="Record this functional instead of the output's.")
 @click.option("--basis", default=None, help="Record this basis set instead of the output's.")
@@ -2764,7 +2770,7 @@ def bonds_command(output_file, top, output) -> None:
 
 @main.command("xyz")
 @click.argument("input_file", type=click.Path(exists=True))
-@click.option("--engine", type=click.Choice(["gaussian", "orca"]), default=None,
+@click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Force the engine parser; auto-detected from content when omitted.")
 @click.option("--output", "-o", default=None, type=click.Path(),
               help="Output .xyz (default: <input>.xyz, or <input>_steps.xyz with --steps, "

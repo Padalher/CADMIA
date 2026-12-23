@@ -7,6 +7,14 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ## [Unreleased]
 
 ### Added
+- **Free DFT engine (PySCF).** `prepare` and `run` take `--engine pyscf` for the single points of
+  conceptual DFT and the characterization, so `cadmia cdft` can be used from a geometry to the
+  report without ORCA or Gaussian. Install it with `pip install "cadmia[scf]"`. It runs gas-phase
+  DFT with density fitting and D4, and writes Hirshfeld and Mulliken charges. Open-shell states
+  are checked for SCF stability and restarted from the lower state when there is one. `cdft`,
+  `validate`, `diagnose`, `import`, `structure`, `xyz` and `electronic dos` read its outputs, and
+  `doctor` reports whether it is installed. Optimizations, frequencies and solvent are not
+  available yet and are refused when the input is written.
 - **Level of theory in the database.** The `calculations` table has a `solvent` column (`gas`,
   `smd:water`, `cpcm:dmf`…; empty when unknown), added to existing databases when they are opened.
   `import`, `cdft`, `run` and `benchmark compare` fill the functional, basis, dispersion and solvent
