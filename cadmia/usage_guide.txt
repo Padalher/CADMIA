@@ -822,6 +822,10 @@ excitado sin ningún aviso, y eso cambia el potencial de ionización y toda la C
 hace: solvente, D3(BJ), funcionales con dispersión propia ni compuestos -3c; `prepare` lo rechaza con un mensaje. No mezcles en un mismo análisis
 estados de PySCF con estados de ORCA o Gaussian.
 
+Disco: las frecuencias de un cúmulo escriben varios GB de archivos temporales en la carpeta
+del cálculo; con la variable TMPDIR se envían a otro disco. Si las frecuencias fallan, la
+salida ya contiene la geometría optimizada: `cadmia prepare freq job.out --engine pyscf`.
+
 Las cargas de Hirshfeld dependen del átomo libre de referencia y cada programa usa el
 suyo: difieren de las de ORCA en algunas centésimas de e, pero esa diferencia casi se
 cancela en las funciones de Fukui, que son restas de cargas.

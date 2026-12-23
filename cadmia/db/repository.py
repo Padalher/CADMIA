@@ -105,15 +105,22 @@ def upsert_molecule(
 ) -> str:
     """Insert a molecule if it does not exist; return its id (SHA256 of .xyz content).
 
-    Idempotent: calling twice with the same file returns the same id.
+    Idempotent: calling twice with the same file returns the same id. From an engine output
+    only its geometry is stored, written as .xyz.
     """
+    from cadmia.io import structure_from_file
+
     path = Path(xyz_path)
-    mol_id = _sha256_file(path)
+    if path.suffix.lower() == ".xyz":
+        text = path.read_text(encoding="utf-8", errors="replace")
+        mol_id = _sha256_file(path)
+    else:
+        text = structure_from_file(path).to_xyz(name or path.stem)
+        mol_id = hashlib.sha256(text.encode("utf-8")).hexdigest()
 
     if conn.execute("SELECT id FROM molecules WHERE id = ?", (mol_id,)).fetchone():
         return mol_id
 
-    text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
     try:
         n_atoms = int(lines[0].strip())

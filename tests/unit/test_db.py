@@ -98,6 +98,16 @@ def test_upsert_molecule_idempotent(conn, xyz_file):
     assert conn.execute("SELECT COUNT(*) FROM molecules").fetchone()[0] == 1
 
 
+@pytest.mark.parametrize("output, formula", [
+    ("1tial_d4/co2.out", "CO2"), ("water_co2_pyscf/water.out", "H2O"), ("1tial_cdft/N.out", "Al2O5Ti")])
+def test_upsert_molecule_stores_the_geometry_of_an_output(conn, output, formula):
+    path = Path(__file__).parents[1] / "fixtures" / output
+    row = conn.execute("SELECT * FROM structures WHERE id = ?",
+                       (upsert_molecule(conn, path),)).fetchone()
+    assert row["formula"] == formula
+    assert len(row["xyz"].splitlines()) == row["n_atoms"] + 2
+
+
 def test_insert_and_get_calculation(conn, xyz_file):
     mol_id = upsert_molecule(conn, xyz_file)
     calc_id = insert_calculation(conn, mol_id, engine="gaussian", task="opt",
