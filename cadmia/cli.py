@@ -950,7 +950,7 @@ def _calc_params(**kwargs):
                    "(.xyz files are converted to inputs first).")
 @click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default=None,
               help="Engine; auto-detected from the input (.xyz defaults to orca). pyscf is free "
-                   "software (pip install 'cadmia[scf]') and does single points only (--task sp).")
+                   "software (pip install 'cadmia[scf]').")
 @click.option("--engine-path", default=None, type=click.Path(),
               help="Path to the ORCA installation dir or g16 binary (default: PATH).")
 @click.option("--task", type=click.Choice(["sp", "opt", "freq", "opt+freq"]),
@@ -1049,7 +1049,7 @@ def run_command(jobs_source, engine, engine_path, task, functional, basis, dispe
 @click.option("--engine", type=click.Choice(["gaussian", "orca", "pyscf"]), default="orca",
               show_default=True,
               help="Engine the generated inputs are written for (all get .inp). pyscf is free "
-                   "software and does single points only: stages cdft and char.")
+                   "software (pip install 'cadmia[scf]'): gas phase only, without the bsse stage.")
 @click.option("--functional", default="PBE0", show_default=True,
               help="DFT functional (overrides the stage).")
 @click.option("--basis", default="def2-TZVP", show_default=True,
@@ -2605,7 +2605,7 @@ def doctor_command(db_path) -> None:
             report(WARN, tool, f"{found} — looks like the GNOME screen reader, not ORCA QC")
             continue
         report(OK if found else WARN, tool, found or f"not found — {feature} unavailable")
-    missing = [m for m in ("pyscf", "dftd4") if importlib.util.find_spec(m) is None]
+    missing = [m for m in ("pyscf", "dftd4", "geometric") if importlib.util.find_spec(m) is None]
     report(WARN if missing else OK, "pyscf",
            f"{' and '.join(missing)} not installed — PySCF engine unavailable "
            "(pip install \"cadmia[scf]\")" if missing else "PySCF engine (cadmia[scf])")
@@ -3170,7 +3170,7 @@ def electronic_pdos(input_file, sigma, points, output, fmt, width) -> None:
 @click.option("--width", type=click.Choice(["single", "double"]), default="single", show_default=True,
               help="Static figure width: single (3.4 in) or double (6.5 in) column.")
 def electronic_ir(input_file, scale, fwhm, lineshape, points, output, fmt, width) -> None:
-    """IR spectrum from the normal-mode IR intensities of an ORCA Freq output."""
+    """IR spectrum from the IR intensities of an ORCA or PySCF engine frequency output."""
     from cadmia.electronic.cli import _cmd_ir
     _dispatch_legacy(_cmd_ir, input_file=input_file, scale=scale, fwhm=fwhm,
                      lineshape=lineshape, points=points, output=output, format=fmt, width=width)

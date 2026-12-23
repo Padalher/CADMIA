@@ -1,4 +1,4 @@
-"""Every step of a geometry optimization, read from an ORCA or Gaussian output.
+"""Every step of a geometry optimization, read from an ORCA, Gaussian or PySCF engine output.
 
 A step is one geometry with the energy and the nuclear forces evaluated there. The forces
 are what the engine prints as gradient (ORCA, ``CARTESIAN GRADIENT``, Eh/bohr, F = -dE/dR)
@@ -30,6 +30,7 @@ from cadmia.core.elements import ATOMIC_NUMBER_TO_SYMBOL
 from cadmia.core.units import BOHR_TO_ANG, HARTREE_TO_EV
 from cadmia.io.gaussian import _parse_charge_mult_pointgroup
 from cadmia.io.orca import _extract_cartesian_blocks, _parse_orca_charge_mult_pg
+from cadmia.io.pyscf import read_pyscf_record
 from cadmia.io.xyz import extxyz_block
 
 _EH_PER_BOHR_TO_EV_PER_ANG = HARTREE_TO_EV / BOHR_TO_ANG
@@ -228,12 +229,22 @@ def parse_gaussian_steps(path: str | Path) -> OptimizationSteps:
     return OptimizationSteps("gaussian", charge, multiplicity, steps)
 
 
+def parse_pyscf_steps(path: str | Path) -> OptimizationSteps:
+    """Every step of an optimization run by the PySCF engine."""
+    record = read_pyscf_record(path)
+    steps = [OptimizationStep(record["atoms"], np.array(s["positions_angstrom"], dtype=float),
+                              s["energy_hartree"], np.array(s["forces_eh_bohr"], dtype=float))
+             for s in record.get("optimization_steps") or []]
+    return OptimizationSteps("pyscf", record["charge"], record["multiplicity"], steps)
+
+
 def parse_steps(path: str | Path, engine: Optional[str] = None) -> OptimizationSteps:
-    """Steps of a Gaussian/ORCA output; the engine is detected from the content."""
+    """Steps of a Gaussian/ORCA/PySCF output; the engine is detected from the content."""
     from cadmia.agents.cdft_agent import _detect_engine
 
     p = Path(path)
-    parse = parse_orca_steps if (engine or _detect_engine(p)) == "orca" else parse_gaussian_steps
+    parse = {"orca": parse_orca_steps, "pyscf": parse_pyscf_steps}.get(
+        engine or _detect_engine(p), parse_gaussian_steps)
     result = parse(p)
     if not any(s.forces_eh_bohr is not None for s in result.steps):
         raise ValueError(f"{p.name} carries no gradient to write: the engine printed no "

@@ -801,20 +801,25 @@ pedir `--engine gaussian` hay que elegir explícitamente `--dispersion d3bj` (o
 `none`); si no, el comando falla con un error claro en vez de escribir un input
 que Gaussian rechazaría al arrancar.
 
-Motor libre (PySCF): `--engine pyscf` en `prepare` y `run` hace puntos simples con
-PySCF [4], sin ORCA ni Gaussian. Se instala con `pip install "cadmia[scf]"`:
+Motor libre (PySCF): `--engine pyscf` en `prepare` y `run` optimiza, calcula frecuencias
+y hace puntos simples con PySCF [4], sin ORCA ni Gaussian. Se instala con `pip install "cadmia[scf]"`:
 
     cadmia prepare cdft cumulo.xyz --engine pyscf --nprocs 6 -o ./cdft/
     cadmia run --jobs ./cdft/ -o ./cdft/
     cadmia cdft --n cdft/cumulo_N.out --np1 cdft/cumulo_anion.out \
                 --nm1 cdft/cumulo_cation.out --report cdft.txt
 
+    cadmia prepare opt+freq cumulo.xyz co2.xyz aducto.xyz --engine pyscf -o ./ads/
+    cadmia run --jobs ./ads/ -o ./ads/
+    cadmia analyze --adduct ads/aducto.out --cluster ads/cumulo.out --probe-free ads/co2.out
+
 Qué hace: DFT en fase gas con ajuste de densidad y D4, cargas de Hirshfeld y Mulliken,
-eigenvalores y momento dipolar. En capa abierta comprueba que la solución SCF sea estable
+eigenvalores y momento dipolar; optimización con geomeTRIC y los umbrales por defecto de
+ORCA; frecuencias con hessiano analítico, intensidades infrarrojas y termoquímica a
+298.15 K y 1 atm con las convenciones de ORCA 6 (entropía quasi-RRHO). En capa abierta comprueba que la solución SCF sea estable
 y, si existe un estado más bajo, reinicia desde él: un ion puede converger a un estado
 excitado sin ningún aviso, y eso cambia el potencial de ionización y toda la CDFT. Qué no
-hace: optimizaciones, frecuencias, solvente, D3(BJ), funcionales con dispersión propia ni
-compuestos -3c; `prepare` lo rechaza con un mensaje. No mezcles en un mismo análisis
+hace: solvente, D3(BJ), funcionales con dispersión propia ni compuestos -3c; `prepare` lo rechaza con un mensaje. No mezcles en un mismo análisis
 estados de PySCF con estados de ORCA o Gaussian.
 
 Las cargas de Hirshfeld dependen del átomo libre de referencia y cada programa usa el
@@ -2442,7 +2447,7 @@ JUSTIFICACIÓN Y BIBLIOGRAFÍA
   dispersión sigue el esquema D3 de Grimme [3], con amortiguamiento de
   Becke-Johnson D3(BJ) cuando se solicita [4].
 - Motores. Se generan inputs para Gaussian 16 [5] y ORCA [6], los dos motores de
-  estructura electrónica soportados, y para PySCF en los puntos simples.
+  estructura electrónica soportados, y para el motor libre PySCF.
 
 LIMITACIONES (QUÉ NO HACE)
 - No elige el nivel de teoría por ti: lo prepara con los parámetros dados.

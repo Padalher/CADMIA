@@ -1,10 +1,10 @@
-"""Parse ORCA vibrational analysis: frequencies, IR intensities and normal modes.
+"""Vibrational analysis of an output: frequencies, IR intensities and normal modes.
 
-Populated only by a frequency (``! Freq``) run. Frequencies come from the
-``VIBRATIONAL FREQUENCIES`` block, IR intensities (km/mol) from the ``IR SPECTRUM``
-block, and the Cartesian displacement vectors from the ``NORMAL MODES`` block.
-The first six modes of a non-linear molecule are translations/rotations (≈ 0 cm⁻¹);
-imaginary modes are reported as negative wavenumbers.
+:func:`parse_vibrational` reads an ORCA or a PySCF engine output. In ORCA the data exist only
+after a frequency (``! Freq``) run. Frequencies come from the ``VIBRATIONAL FREQUENCIES`` block,
+IR intensities (km/mol) from the ``IR SPECTRUM`` block, and the Cartesian displacement vectors
+from the ``NORMAL MODES`` block. The first six modes of a non-linear molecule are
+translations/rotations (≈ 0 cm⁻¹); imaginary modes are reported as negative wavenumbers.
 """
 from __future__ import annotations
 
@@ -14,6 +14,8 @@ from pathlib import Path
 from typing import Callable, List, Optional
 
 import numpy as np
+
+from cadmia.io.pyscf import is_pyscf_output, read_pyscf_record
 
 _FREQ_LINE = re.compile(r"^\s*(\d+):\s+(-?\d+\.\d+)\s+cm\*\*-1")
 _IR_DATA = re.compile(r"^\s*(\d+):\s+(.*)")
@@ -172,4 +174,21 @@ def parse_orca_vibrational(filepath: str | Path) -> VibrationalAnalysis:
         ))
     return VibrationalAnalysis(
         modes=modes, n_atoms=n_atoms, scaling_factor=scaling, source_file=str(path),
+    )
+
+
+def parse_vibrational(filepath: str | Path) -> VibrationalAnalysis:
+    """Frequencies and IR intensities of an ORCA or PySCF engine output (no modes without Freq).
+
+    The PySCF engine writes the vibrations only, without the translations and rotations that
+    ORCA lists as zeros, and no displacements.
+    """
+    if not is_pyscf_output(filepath):
+        return parse_orca_vibrational(filepath)
+    record = read_pyscf_record(filepath)
+    pairs = zip(record.get("frequencies_cm1") or [], record.get("ir_intensities_km_mol") or [])
+    return VibrationalAnalysis(
+        modes=[VibrationalMode(index=i, frequency_cm1=nu, ir_intensity_km_mol=intensity)
+               for i, (nu, intensity) in enumerate(pairs)],
+        n_atoms=len(record["atoms"]), source_file=str(filepath),
     )

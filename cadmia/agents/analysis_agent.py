@@ -647,8 +647,8 @@ def analyze(
             ]
 
     try:
-        from cadmia.io.vibrational import parse_orca_vibrational
-        vib = parse_orca_vibrational(adduct)
+        from cadmia.io.vibrational import parse_vibrational
+        vib = parse_vibrational(adduct)
     except (OSError, ValueError):
         vib = None
     if vib is not None and vib.modes:

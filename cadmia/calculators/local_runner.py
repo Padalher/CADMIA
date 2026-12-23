@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -52,7 +53,7 @@ def find_engine(engine: str, explicit_path: Optional[str] = None) -> Path:
     """Locate the ORCA or Gaussian binary, or the Python that runs PySCF; raise
     LocalRunnerError with guidance."""
     if engine == "pyscf":
-        missing = [m for m in ("pyscf", "dftd4") if importlib.util.find_spec(m) is None]
+        missing = [m for m in ("pyscf", "dftd4", "geometric") if importlib.util.find_spec(m) is None]
         if missing:
             raise LocalRunnerError(f"{' and '.join(missing)} not installed. "
                                    "Run: pip install \"cadmia[scf]\"")
@@ -102,7 +103,9 @@ def run_job(
     if engine == "pyscf":
         cmd: list[str] = [str(binary), "-P", "-m", "cadmia.calculators.pyscf_engine", input_file.name]
         stdin = None
-        env = {**os.environ, "PYTHONPATH": os.pathsep.join(os.path.abspath(p) for p in sys.path if p)}
+        nprocs = re.search(r"^nprocs:\s*(\d+)", input_file.read_text(encoding="utf-8"), re.MULTILINE)
+        env = {**os.environ, "OMP_NUM_THREADS": nprocs.group(1) if nprocs else "1",
+               "PYTHONPATH": os.pathsep.join(os.path.abspath(p) for p in sys.path if p)}
     elif engine == "orca":
         cmd = [str(binary), input_file.name]
         stdin = None

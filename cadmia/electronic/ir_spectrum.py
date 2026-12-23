@@ -13,7 +13,7 @@ from typing import List, Optional
 
 import numpy as np
 
-from cadmia.io.vibrational import VibrationalAnalysis, parse_orca_vibrational
+from cadmia.io.vibrational import VibrationalAnalysis, parse_vibrational
 
 
 @dataclass
@@ -98,7 +98,7 @@ def ir_spectrum_from_output(
     lineshape: str = "lorentzian",
     n_points: int = 4000,
 ) -> IRSpectrum:
-    analysis = parse_orca_vibrational(filepath)
+    analysis = parse_vibrational(filepath)
     return compute_ir_spectrum(
         analysis, scale=scale, fwhm=fwhm, lineshape=lineshape, n_points=n_points,
     )

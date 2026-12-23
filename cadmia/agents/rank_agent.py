@@ -19,7 +19,7 @@ from cadmia.agents.validation_agent import geometry_converged
 from cadmia.core.sidecar import atomic_write_text, write_json_sidecar
 from cadmia.core.units import HARTREE_TO_KCAL
 from cadmia.io.electronic import load_electronic
-from cadmia.io.vibrational import parse_orca_vibrational
+from cadmia.io.vibrational import parse_vibrational
 from cadmia.io.xyz import extxyz_block, parse_xyz
 from cadmia.utils.chemistry import classify_skeletons, skeleton
 from cadmia.utils.geometry import kabsch_max_deviation
@@ -52,9 +52,9 @@ def _count_imaginary(path: Path, state, engine: str) -> Optional[int]:
     Returns None when the output carries no frequencies at all — a bare Opt is NOT the same as
     a verified minimum, so "no Freq" must never be reported as "0 imaginary".
     """
-    if engine == "orca":
+    if engine in ("orca", "pyscf"):
         try:
-            vib = parse_orca_vibrational(path)
+            vib = parse_vibrational(path)
         except (ValueError, OSError):
             return None
         return len(vib.imaginary_modes) if vib.modes else None

@@ -900,8 +900,8 @@ a TODAS las geometrías del lote — para cargas distintas por archivo, genera p
 
 Opciones (todas opcionales; sobrescriben la etapa):
   --engine MOTOR        orca | gaussian | pyscf — motor para el que se escribe el input;
-                        todos salen como .inp (def.: orca). pyscf es libre y hace solo
-                        puntos simples: etapas cdft y char (pip install "cadmia[scf]").
+                        todos salen como .inp (def.: orca). pyscf es libre (pip install
+                        "cadmia[scf]"); en fase gas y sin la etapa bsse.
   --functional/--basis/--dispersion   Nivel de teoría (def.: PBE0/def2-TZVP/auto;
                         las etapas screen-* usan def2-SVP salvo que pases --basis).
                         auto = d4, salvo funcionales con dispersión propia (wB97X-D3…),
@@ -965,8 +965,8 @@ Acepta .inp/.gjf directamente, o los .xyz que escribe `cadmia geometry`
 
 Opciones principales:
   --jobs RUTA           Input, .xyz o directorio con ellos (requerido).
-  --engine MOTOR        gaussian | orca | pyscf (auto por contenido; .xyz → orca). pyscf hace
-                        solo puntos simples (--task sp) y no usa --engine-path.
+  --engine MOTOR        gaussian | orca | pyscf (auto por contenido; .xyz → orca). pyscf es
+                        libre (pip install "cadmia[scf]") y no usa --engine-path.
   --engine-path RUTA    Directorio de ORCA o binario g16 (def.: PATH).
                         ORCA paralelo REQUIERE la ruta absoluta — esta opción
                         la resuelve por ti.

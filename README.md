@@ -93,7 +93,7 @@ Planned for the next versions (subject to change):
 - Python 3.11 or newer.
 - Outputs from ORCA 6 or Gaussian 16. ORCA is needed only to run calculations; analysis works on
   any machine.
-- Optional: PySCF, a free DFT engine for the single points of conceptual DFT, installed with
+- Optional: PySCF, a free DFT engine for energies, optimizations and frequencies, installed with
   `pip install "cadmia[scf]"`.
 - Optional: `xtb` (pre-screening), SLURM (job submission) and [MOLE](https://github.com/Padalher/MOLE)
   (`pip install mole-viewer`, a quick viewer for sets of structures).
@@ -105,7 +105,7 @@ python -m venv ~/cadmia-env
 source ~/cadmia-env/bin/activate
 pip install cadmia            # core, from PyPI
 pip install "cadmia[full]"    # optional: figures and interactive 2D plots
-pip install "cadmia[scf]"     # optional: PySCF, to run single points without ORCA or Gaussian
+pip install "cadmia[scf]"     # optional: PySCF, to calculate without ORCA or Gaussian
 cadmia doctor                 # checks engines, dependencies and configuration
 ```
 
