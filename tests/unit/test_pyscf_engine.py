@@ -281,6 +281,10 @@ def test_the_engine_optimizes_and_finds_the_frequencies(tmp_path):
     assert new["frequencies_cm1"] == pytest.approx(reference["frequencies_cm1"], abs=2.0)
     assert new["gibbs_free_energy_hartree"] == pytest.approx(
         reference["gibbs_free_energy_hartree"], abs=1e-5)
+    interrupted = tmp_path / "cut.out"
+    interrupted.write_text((tmp_path / "w.out").read_text().split("Frequencies:")[0])
+    assert read_pyscf_record(interrupted)["positions_angstrom"] == new["positions_angstrom"]
+    assert validation_agent.run(interrupted).checks["termination"].status == "fail"
 
 
 def test_a_job_uses_the_cores_it_asked_for(tmp_path, monkeypatch):
@@ -297,3 +301,25 @@ def test_a_job_uses_the_cores_it_asked_for(tmp_path, monkeypatch):
                                          tmp_path / "w.inp")
     local_runner.run_job(inp, "pyscf", tmp_path / "w.out")
     assert seen["OMP_NUM_THREADS"] == "3"
+
+
+@pytest.mark.parametrize("given, expected", [
+    ({}, "job"), ({"TMPDIR": "/scratch"}, "/scratch"),
+    ({"TMPDIR": "/scratch", "PYSCF_TMPDIR": "/fast"}, "/fast")])
+def test_scratch_files_go_next_to_the_job(tmp_path, monkeypatch, given, expected):
+    seen = {}
+
+    def fake_popen(cmd, **kwargs):
+        seen.update(kwargs["env"])
+        return SimpleNamespace(wait=lambda timeout=None: 0, returncode=0)
+
+    for name in ("TMPDIR", "PYSCF_TMPDIR"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in given.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setattr(local_runner, "find_engine", lambda *_: Path("python"))
+    monkeypatch.setattr(local_runner.subprocess, "Popen", fake_popen)
+    inp = pyscf_engine.write_pyscf_input(ATOMS, POSITIONS, CalcParams(task="sp"),
+                                         tmp_path / "w.inp")
+    local_runner.run_job(inp, "pyscf", tmp_path / "w.out")
+    assert seen["PYSCF_TMPDIR"] == (str(tmp_path.resolve()) if expected == "job" else expected)

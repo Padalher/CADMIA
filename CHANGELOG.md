@@ -16,7 +16,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   are checked for SCF stability and restarted from the lower state when there is one. `cdft`,
   `analyze`, `stability`, `rank`, `validate`, `diagnose`, `import`, `structure`, `xyz`,
   `electronic dos` and `electronic ir` read its outputs, and `doctor` reports whether it is installed.
-  Solvent is not available and is refused when the input is written.
+  Solvent is not available and is refused when the input is written. The temporary files, several
+  GB in the frequencies of a cluster, go next to the job unless `TMPDIR` is set; the optimized
+  geometry is written before the frequencies start, so it survives if they fail.
 - **Level of theory in the database.** The `calculations` table has a `solvent` column (`gas`,
   `smd:water`, `cpcm:dmf`…; empty when unknown), added to existing databases when they are opened.
   `import`, `cdft`, `run` and `benchmark compare` fill the functional, basis, dispersion and solvent
@@ -29,6 +31,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - `analyze` no longer reports a CDFT discrepancy when the probe binds an atom equivalent by symmetry
   to the strongest site: sites whose Δf differ by less than 0.001 share the rank.
+- `geometry` with an engine output as the cluster stored the whole text of that output in the
+  database, with a meaningless formula; it now stores its geometry.
 
 ## [0.3.2] — 2026-12-17
 

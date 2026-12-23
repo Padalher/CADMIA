@@ -94,7 +94,9 @@ def run_job(
 
     ORCA is invoked with its absolute path (required for %pal parallel runs).
     stdout goes to *output_file*; the job runs in the input's directory so
-    auxiliary files (.gbw, .densities, .chk) land next to it.
+    auxiliary files (.gbw, .densities, .chk) land next to it. PySCF writes several GB while it
+    computes frequencies; they go there too, not to a /tmp that may be small or in memory,
+    unless TMPDIR or PYSCF_TMPDIR say otherwise.
     """
     binary = find_engine(engine, engine_path)
     workdir = input_file.parent.resolve()
@@ -104,7 +106,8 @@ def run_job(
         cmd: list[str] = [str(binary), "-P", "-m", "cadmia.calculators.pyscf_engine", input_file.name]
         stdin = None
         nprocs = re.search(r"^nprocs:\s*(\d+)", input_file.read_text(encoding="utf-8"), re.MULTILINE)
-        env = {**os.environ, "OMP_NUM_THREADS": nprocs.group(1) if nprocs else "1",
+        env = {"PYSCF_TMPDIR": os.environ.get("TMPDIR") or str(workdir), **os.environ,
+               "OMP_NUM_THREADS": nprocs.group(1) if nprocs else "1",
                "PYTHONPATH": os.pathsep.join(os.path.abspath(p) for p in sys.path if p)}
     elif engine == "orca":
         cmd = [str(binary), input_file.name]

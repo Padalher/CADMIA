@@ -468,8 +468,20 @@ def run_input(path: "str | Path") -> dict:
     if optimized is not None:
         record.update(geometry_converged=optimized, optimization_steps=steps)
     if "freq" in job["task"] and optimized is not False and mf.converged:
+        if optimized:
+            _print_result(record)
         record.update(_frequencies(mf))
     return record
+
+
+def _print_result(record: dict) -> None:
+    """Print the record that CADMIA reads; readers take the last one of an output.
+
+    An optimization prints it before its frequencies: if they fail, the geometry is not lost.
+    """
+    from cadmia.io.pyscf import RESULT_TAG
+
+    print("\n" + RESULT_TAG + json.dumps(record, allow_nan=False), flush=True)
 
 
 def _summary(record: dict) -> str:
@@ -498,7 +510,7 @@ def _summary(record: dict) -> str:
 def main(argv: "List[str] | None" = None) -> int:
     """Entry point of ``python -m cadmia.calculators.pyscf_engine JOB.inp``."""
     from cadmia import __version__
-    from cadmia.io.pyscf import BANNER, RESULT_TAG, TERMINATED
+    from cadmia.io.pyscf import BANNER, TERMINATED
 
     args = sys.argv[1:] if argv is None else argv
     print(f"{BANNER} (CADMIA {__version__})\n", flush=True)
@@ -511,7 +523,7 @@ def main(argv: "List[str] | None" = None) -> int:
         print(f"ERROR: {exc}")
         return 1
     print(_summary(record))
-    print("\n" + RESULT_TAG + json.dumps(record, allow_nan=False))
+    _print_result(record)
     if not record["converged"]:
         print("ERROR: the SCF did not converge; raise --scf-maxiter or check the multiplicity.")
         return 1

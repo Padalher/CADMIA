@@ -792,6 +792,10 @@ What it does not do: solvent, D3(BJ), functionals with their
 own dispersion or -3c composites; `prepare` refuses them with a message. Do not mix
 PySCF states with ORCA or Gaussian states in one analysis.
 
+Disk: the frequencies of a cluster write several GB of temporary files in the folder of the
+job; set the TMPDIR variable to send them to another disk. If the frequencies fail, the output
+already holds the optimized geometry: `cadmia prepare freq job.out --engine pyscf`.
+
 Hirshfeld charges depend on the free atom taken as reference, and each program uses its
 own: they differ from ORCA's by a few hundredths of e, but that difference almost cancels
 in the Fukui functions, which are differences of charges.
