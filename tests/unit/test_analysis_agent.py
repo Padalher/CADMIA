@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import hashlib
 
 import pytest
 
@@ -299,40 +298,29 @@ def test_persist_analysis_result(tmp_path, triplet):
         assert conn.execute("SELECT COUNT(*) FROM run_log WHERE agent='analysis'").fetchone()[0] == 1
 
 
-def test_persist_links_the_result_to_the_configuration_geometry_created(tmp_path, triplet):
-    """The v2 result row hangs off the configuration row, found by the shared filename stem."""
+def test_persist_records_the_configuration_of_the_adduct(tmp_path, triplet):
+    """The name of the output says which placement it is, also after the xTB screen."""
     from cadmia.db.session import init_db, get_connection
     from cadmia.db import repository
     cluster, h2, adduct = triplet
-    r = analyze(adduct, cluster, h2, bsse=True, cdft_json=_CDFT, config_index=0,
-                cluster_label="TiO")
+    named = adduct.rename(tmp_path / "TiO_H2_site1_end_on_p0_a0_xtbopt.out")
+    r = analyze(named, cluster, h2, bsse=True, cdft_json=_CDFT, cluster_label="TiO")
 
     db = tmp_path / "an2.db"
     conn = init_db(db)
     try:
-        stem = Path(r.adduct_path).stem
-        atom_lines = [f"{s} {x:.8f} {y:.8f} {z:.8f}"
-                      for s, (x, y, z) in zip(r.cluster_atoms, r.cluster_positions)]
-        xyz_text = f"{len(atom_lines)}\nTiO\n" + "\n".join(atom_lines) + "\n"
-        structure_id = hashlib.sha256(xyz_text.encode("utf-8")).hexdigest()
-        repository.upsert_structure(conn, structure_id=structure_id, xyz_text=xyz_text,
-                                    name="TiO", n_atoms=len(atom_lines))
-        planned = repository.insert_adsorption_config(
-            conn, structure_id=structure_id, probe="H2",
-            site_atom_idx=r.site_atom_index, site_atom_symbol=r.site_atom_symbol,
-            orientation="end_on_p0_a0",
-            xyz_path=str(tmp_path / f"{stem}.xyz"),
-        )
         ids = repository.persist_analysis_result(conn, r)
+        again = repository.persist_analysis_result(conn, r)
         conn.commit()
     finally:
         conn.close()
 
-    assert ids["config_id"] == planned
+    assert (again["config_id"], again["result_id"]) == (ids["config_id"], ids["result_id"])
     with get_connection(db) as conn:
-        cfg = conn.execute("SELECT * FROM adsorption_configs WHERE id = ?",
-                           (ids["config_id"],)).fetchone()
-        assert cfg["orientation"] == "end_on_p0_a0"
+        cfg = conn.execute("SELECT * FROM adsorption_configs").fetchall()
+        assert [(c["id"], c["orientation"], c["site_atom_idx"], c["site_atom_symbol"],
+                 c["structure_id"]) for c in cfg] == [
+            (ids["config_id"], "end_on_p0_a0", 1, "Ti", ids["cluster_id"])]
         res = conn.execute("SELECT * FROM adsorption_results WHERE id = ?",
                            (ids["result_id"],)).fetchone()
         assert res["config_id"] == ids["config_id"]
@@ -341,8 +329,8 @@ def test_persist_links_the_result_to_the_configuration_geometry_created(tmp_path
         assert res["activated"] == 1
 
 
-def test_persist_does_not_invent_a_configuration_when_there_is_none(tmp_path, triplet):
-    """With no configuration row to attach to, the v2 result is skipped, not faked.
+def test_persist_does_not_invent_a_configuration_for_an_unknown_name(tmp_path, triplet):
+    """When the name of the output does not say the placement, the v2 result is skipped, not faked.
 
     Creating one here would mean calling insert_adsorption_config without an orientation, and
     its idempotent lookup then matches ANY adduct on the same (cluster, probe, site): the second
@@ -371,7 +359,7 @@ def test_persist_does_not_invent_a_configuration_when_there_is_none(tmp_path, tr
         note = conn.execute(
             "SELECT message FROM run_log WHERE agent = 'analysis' ORDER BY rowid DESC LIMIT 1"
         ).fetchone()[0]
-        assert "no configuration row matches" in note
+        assert "is not a configuration name" in note
 
 
 def test_analyze_cli_batch(tmp_path, triplet):

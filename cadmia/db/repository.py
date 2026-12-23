@@ -18,12 +18,6 @@ def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def _sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    h.update(path.read_bytes())
-    return h.hexdigest()
-
-
 def insert_provenance(conn: sqlite3.Connection, provenance: Any) -> str:
     """Insert a provenance row from a cadmia.core.Provenance (or compatible dict); return its id."""
     d = provenance.to_dict() if hasattr(provenance, "to_dict") else dict(provenance)
@@ -96,47 +90,6 @@ def insert_workflow_run(
         (run_id, command, agent, status, json.dumps(ids or {}, default=str), _now()),
     )
     return run_id
-
-
-def upsert_molecule(
-    conn: sqlite3.Connection,
-    xyz_path: str | Path,
-    name: str = "",
-) -> str:
-    """Insert a molecule if it does not exist; return its id (SHA256 of .xyz content).
-
-    Idempotent: calling twice with the same file returns the same id. From an engine output
-    only its geometry is stored, written as .xyz.
-    """
-    from cadmia.io import structure_from_file
-
-    path = Path(xyz_path)
-    if path.suffix.lower() == ".xyz":
-        text = path.read_text(encoding="utf-8", errors="replace")
-        mol_id = _sha256_file(path)
-    else:
-        text = structure_from_file(path).to_xyz(name or path.stem)
-        mol_id = hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-    if conn.execute("SELECT id FROM molecules WHERE id = ?", (mol_id,)).fetchone():
-        return mol_id
-
-    lines = text.splitlines()
-    try:
-        n_atoms = int(lines[0].strip())
-    except (ValueError, IndexError):
-        n_atoms = None
-
-    formula = _formula_from_xyz(lines[2:2 + n_atoms] if n_atoms else lines[2:])
-
-    conn.execute(
-        """INSERT INTO molecules (id, name, formula, n_atoms, xyz_path, created_at)
-           VALUES (?, ?, ?, ?, ?, ?)""",
-        (mol_id, name or path.stem, formula, n_atoms, str(path.resolve()), _now()),
-    )
-    upsert_structure(conn, structure_id=mol_id, xyz_text=text,
-                     name=name or path.stem, formula=formula, n_atoms=n_atoms)
-    return mol_id
 
 
 def get_molecule(conn: sqlite3.Connection, mol_id: str) -> Optional[Dict[str, Any]]:
@@ -517,8 +470,8 @@ def insert_adsorption_config(
     """Insert an adsorption_configs row (v2); return its id.
 
     Idempotent on (structure_id, probe, site_atom_idx, orientation). Re-persisting
-    the same starting configuration returns the existing id, so analysis results attach to the
-    config the geometry agent created.
+    the same starting configuration returns the existing id, so the screen and the analysis of
+    one configuration share its row.
 
     The key is deliberately NOT `config_index`: that is the ordinal a sweep happened to assign,
     it moves whenever the clash filter rejects a different number of placements, and two sweeps
@@ -548,40 +501,82 @@ def insert_adsorption_config(
     return cfg_id
 
 
-def find_adsorption_config_by_stem(conn: sqlite3.Connection, stem: str) -> Optional[str]:
-    """The config id whose starting geometry has this filename stem, or None.
+def _upsert_geometry(conn: sqlite3.Connection, name: str, atoms, positions) -> str:
+    """Record a structure from its atoms; return its id (SHA256 of the canonical XYZ)."""
+    atom_lines = [f"{sym} {pos[0]:.8f} {pos[1]:.8f} {pos[2]:.8f}"
+                  for sym, pos in zip(atoms, positions)]
+    xyz_text = f"{len(atom_lines)}\n{name}\n" + "\n".join(atom_lines) + "\n"
+    structure_id = hashlib.sha256(xyz_text.encode("utf-8")).hexdigest()
+    formula = _formula_from_xyz(atom_lines)
+    if not conn.execute("SELECT id FROM molecules WHERE id = ?", (structure_id,)).fetchone():
+        conn.execute(
+            """INSERT INTO molecules (id, name, formula, n_atoms, xyz_path, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (structure_id, name, formula, len(atom_lines), "", _now()),
+        )
+    upsert_structure(conn, structure_id=structure_id, xyz_text=xyz_text,
+                     name=name, formula=formula, n_atoms=len(atom_lines))
+    return structure_id
 
-    `geometry` writes ``<stem>.xyz`` and every later stage keeps that stem: `prepare` names the
-    input after it and the engine names the output after the input. So the stem is what survives
-    the round trip from the configuration to the adduct output that `analyze` finally reads,
-    which is the link the two ends need.
 
-    It is a LOOKUP, not an identity: the row it finds already carries the intrinsic identity of
-    Orientation included. When there is no such row, the caller must not invent one.
+def config_from_starting_geometry(conn: sqlite3.Connection, xyz_path: "str | Path") -> Optional[str]:
+    """Record the configuration a `geometry` file holds; return its id.
+
+    `geometry` writes files only: a configuration enters the database with its first result.
+    None when the file does not say which cluster, probe, site and orientation it is.
     """
-    if not stem:
+    from cadmia.io.xyz import comment_info, parse_xyz, placement_from_label
+
+    try:
+        start = parse_xyz(xyz_path)
+    except (OSError, ValueError):
         return None
-    row = conn.execute(
-        "SELECT id FROM adsorption_configs "
-        "WHERE xyz_path IS NOT NULL AND (xyz_path LIKE ? OR xyz_path LIKE ? OR xyz_path = ?)",
-        (f"%/{stem}.xyz", f"%\\{stem}.xyz", f"{stem}.xyz"),
-    ).fetchone()
-    return row[0] if row else None
+    info = comment_info(str(start.metadata.get("comment", "")))
+    placement = placement_from_label(info.get("label", ""))
+    n_cluster = info.get("cluster_atoms", "")
+    if placement is None or not n_cluster.isdigit() or not {"cluster", "probe"} <= info.keys():
+        return None
+    n = int(n_cluster)
+    placement.pop("label")
+    return insert_adsorption_config(
+        conn,
+        structure_id=_upsert_geometry(conn, info["cluster"], start.atoms[:n], start.positions[:n]),
+        probe=info["probe"], site_atom_symbol=info.get("site", "").split("(")[0] or None,
+        placement_dist_A=float(info["dist"]) if "dist" in info else None,
+        xyz_path=str(Path(xyz_path).resolve()), **placement,
+    )
 
 
-def find_adsorption_config_by_xyz(conn: sqlite3.Connection, xyz_path: str) -> Optional[str]:
-    """The config id whose starting geometry is this file, or None.
+def config_of_adduct(
+    conn: sqlite3.Connection, label: str, *, cluster_id: str, cluster_atoms, probe: str,
+) -> Optional[str]:
+    """The configuration an adduct output comes from; recorded here if no screen did it.
 
-    Matched on the resolved path: `geometry` wrote the file and the screen reads that same
-    file, so the path is the direct link between the two stages and needs no filename parsing
-    — which is exactly the fragile convention this chain exists to replace.
+    It must be the same placement on a cluster of the same name and the same atoms: two clusters
+    called alike give their configurations the same names. When that still leaves several, the
+    configuration is recorded on *cluster_id* instead of guessing. None when the name of the
+    output is not one that `geometry` gives.
     """
-    resolved = str(Path(xyz_path).resolve())
-    row = conn.execute(
-        "SELECT id FROM adsorption_configs WHERE xyz_path = ? OR xyz_path = ?",
-        (resolved, str(xyz_path)),
-    ).fetchone()
-    return row[0] if row else None
+    from cadmia.io.xyz import placement_from_label
+
+    placement = placement_from_label(label)
+    if placement is None:
+        return None
+    name = placement.pop("label")
+    rows = conn.execute(
+        """SELECT c.id, c.probe, s.name, s.xyz FROM adsorption_configs c
+           JOIN structures s ON s.id = c.structure_id
+           WHERE c.site_atom_idx = ? AND c.orientation = ?""",
+        (placement["site_atom_idx"], placement["orientation"]),
+    ).fetchall()
+    suffix = f"_site{placement['site_atom_idx']}_{placement['orientation']}"
+    same = [r[0] for r in rows if f"{r[2]}_{r[1]}{suffix}" == name
+            and [line.split()[0] for line in r[3].splitlines()[2:]] == list(cluster_atoms)]
+    if len(same) == 1:
+        return same[0]
+    symbol = dict(enumerate(cluster_atoms, start=1)).get(placement["site_atom_idx"])
+    return insert_adsorption_config(conn, structure_id=cluster_id, probe=probe,
+                                    site_atom_symbol=symbol, **placement)
 
 
 def upsert_screening_result(
@@ -682,40 +677,6 @@ def insert_adsorption_result(
          _now()),
     )
     return res_id
-
-
-def persist_geometry_result(
-    conn: sqlite3.Connection,
-    geometry_result: Any,
-    *,
-    cluster_xyz: str | Path,
-) -> Dict[str, Any]:
-    """Persist a GeometryResult: cluster molecule + starting configs + run_log.
-
-    Writes one adsorption_configs row per config (v2, full placement geometry) and
-    mirrors each into the v1 adsorption table while it still has readers. Energies
-    are left NULL — they are only known once the adsorption calculations are run.
-    """
-    cluster_id = upsert_molecule(conn, cluster_xyz, name=geometry_result.cluster or "")
-    ads_ids, config_ids = [], []
-    for cfg in geometry_result.configs:
-        config_ids.append(insert_adsorption_config(
-            conn, structure_id=cluster_id, probe=cfg.probe,
-            site_atom_idx=cfg.site_atom_idx, site_atom_symbol=cfg.site_atom_symbol,
-            config_index=cfg.config_index, orientation=cfg.orientation,
-            approach_angle=cfg.approach_angle, azimuthal_angle=cfg.azimuthal_angle,
-            placement_dist_A=cfg.placement_dist,
-            xyz_path=str(cfg.xyz_path) if cfg.xyz_path else None,
-        ))
-        ads_ids.append(insert_adsorption(
-            conn, cluster_id, cfg.probe,
-            site_atom_idx=cfg.site_atom_idx, config_index=cfg.config_index,
-        ))
-    log_run(
-        conn, agent="geometry", action="persist", status="ok",
-        message=f"{geometry_result.cluster}: {len(config_ids)} {geometry_result.probe} configs persisted",
-    )
-    return {"cluster_id": cluster_id, "adsorption_ids": ads_ids, "config_ids": config_ids}
 
 
 def persist_calculation_result(
@@ -838,22 +799,9 @@ def persist_analysis_result(
     ``delta_bond_A`` holds the largest probe-bond elongation. When a ``provenance``
     is supplied it is stored and linked to the adsorption row.
     """
-    atom_lines = [
-        f"{sym} {pos[0]:.8f} {pos[1]:.8f} {pos[2]:.8f}"
-        for sym, pos in zip(analysis_result.cluster_atoms, analysis_result.cluster_positions)
-    ]
     name = analysis_result.cluster or "cluster"
-    xyz_text = f"{len(atom_lines)}\n{name}\n" + "\n".join(atom_lines) + "\n"
-    cluster_id = hashlib.sha256(xyz_text.encode("utf-8")).hexdigest()
-    formula = _formula_from_xyz(atom_lines)
-    if not conn.execute("SELECT id FROM molecules WHERE id = ?", (cluster_id,)).fetchone():
-        conn.execute(
-            """INSERT INTO molecules (id, name, formula, n_atoms, xyz_path, created_at)
-               VALUES (?, ?, ?, ?, ?, ?)""",
-            (cluster_id, name, formula, len(atom_lines), "", _now()),
-        )
-    upsert_structure(conn, structure_id=cluster_id, xyz_text=xyz_text,
-                     name=name, formula=formula, n_atoms=len(atom_lines))
+    cluster_id = _upsert_geometry(conn, name, analysis_result.cluster_atoms,
+                                  analysis_result.cluster_positions)
 
     prov_id = insert_provenance(conn, provenance) if provenance is not None else None
     delta_bond = max((b.delta_A for b in analysis_result.probe_bonds), default=None)
@@ -868,13 +816,14 @@ def persist_analysis_result(
         provenance_id=prov_id,
     )
     stem = Path(analysis_result.adduct_path).stem if analysis_result.adduct_path else ""
-    config_id = find_adsorption_config_by_stem(conn, stem)
+    config_id = config_of_adduct(conn, stem, cluster_id=cluster_id, probe=analysis_result.probe,
+                                 cluster_atoms=analysis_result.cluster_atoms)
 
     result_id = None
     note = ""
     if config_id is None:
-        note = (f" — no configuration row matches '{stem}', so the v2 result row was skipped; "
-                "run `geometry --db` first to link the two")
+        note = (f" — '{stem}' is not a configuration name of `geometry`, so its site and "
+                "orientation are unknown and the v2 result row was skipped")
     else:
         result_id = insert_adsorption_result(
             conn, config_id,

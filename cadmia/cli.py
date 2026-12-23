@@ -460,14 +460,11 @@ def validate_command(files, engine, bsse, output, no_table, use_db, db_path) -> 
               help="Skip rich table; emit JSON only.")
 @click.option("--cluster", "cluster_label", default="",
               help="Cluster label override (default: xyz file stem).")
-@click.option("--db/--no-db", "use_db", default=True, show_default=True,
-              help="Persist the cluster and adsorption configs to the database.")
-@click.option("--db-path", default=None, type=click.Path(),
-              help="Database path (default: the project's own .cadmia/cadmia.db if the "
-                   "working directory is inside one, else ~/.cadmia/cadmia.db).")
+@click.option("--db/--no-db", expose_value=False, hidden=True)
+@click.option("--db-path", expose_value=False, hidden=True)
 def geometry_command(
     cdft_json, cluster_xyz, probe, probes_yaml, n_sites, n_configs, polar_angles,
-    output, no_table, cluster_label, use_db, db_path,
+    output, no_table, cluster_label,
 ) -> None:
     """Generate adsorption starting geometries guided by CDFT site ranking."""
     from cadmia.agents import geometry_agent
@@ -508,22 +505,6 @@ def geometry_command(
     if result.output_json:
         click.echo(f"  JSON → {result.output_json}")
 
-    if use_db:
-        from cadmia.db.session import init_db, resolve_db_path
-        from cadmia.db import repository
-        target = _announce_db(resolve_db_path(db_path))
-        conn = init_db(target)
-        try:
-            ids = repository.persist_geometry_result(conn, result, cluster_xyz=cluster_xyz)
-            _record_workflow_run(conn, "geometry", ids)
-            conn.commit()
-        finally:
-            conn.close()
-        click.echo(
-            f"Persisted to {target}: cluster {ids['cluster_id'][:12]}…, "
-            f"{len(ids['adsorption_ids'])} adsorption configs."
-        )
-
 
 def _announce_db(target: "Path") -> "Path":
     """Say it once when a database file is about to be created, and return the path.
@@ -546,13 +527,12 @@ def _representative_of(reason: str) -> "str | None":
     return m.group(1) if m else None
 
 
-def _persist_screening(db_path, stage: str, agent: str, rows, *, link_by_xyz: bool) -> int:
+def _persist_screening(db_path, stage: str, agent: str, rows, *, from_geometry: bool) -> int:
     """Write one screening stage to the database; return how many rows were recorded.
 
-    `link_by_xyz` resolves each row back to the `adsorption_configs` entry `geometry` created,
-    by the path of the file itself. When that entry is absent — `geometry --db` was never run —
-    the row is still written with a null link: losing the screen's own verdict because the
-    earlier stage was not persisted would defeat the purpose.
+    With *from_geometry* the sources are the files `geometry` wrote, and each configuration is
+    recorded with its result. A file from elsewhere keeps its row, without a configuration.
+    The source is stored as an absolute path: two campaigns can use the same relative names.
     """
     from cadmia.db.session import init_db, resolve_db_path
     from cadmia.db import repository
@@ -562,8 +542,9 @@ def _persist_screening(db_path, stage: str, agent: str, rows, *, link_by_xyz: bo
     try:
         ids = []
         for row in rows:
-            config_id = (repository.find_adsorption_config_by_xyz(conn, row["source"])
-                         if link_by_xyz else None)
+            config_id = (repository.config_from_starting_geometry(conn, row["source"])
+                         if from_geometry else None)
+            row["source"] = str(Path(row["source"]).resolve())
             ids.append(repository.upsert_screening_result(
                 conn, stage=stage, config_id=config_id, **row))
         _record_workflow_run(conn, agent, {"screening_ids": ids})
@@ -617,7 +598,7 @@ def _persist_screening(db_path, stage: str, agent: str, rows, *, link_by_xyz: bo
                    "never constrained.")
 @click.option("--db/--no-db", "use_db", default=True, show_default=True,
               help="Persist each configuration's fate at this stage to the database, "
-                   "linked to the starting configuration `geometry` recorded.")
+                   "with its starting configuration (cluster, probe, site, orientation).")
 @click.option("--db-path", default=None, type=click.Path(),
               help="Database path (default: the project's own .cadmia/cadmia.db if the "
                    "working directory is inside one, else ~/.cadmia/cadmia.db).")
@@ -697,7 +678,7 @@ def prescreen_command(configs, charge, multiplicity, gfn, top_n, window_kcal,
                   duplicate_of=_representative_of(it.reason),
                   cluster_skeleton=it.cluster_skeleton)
              for it in result.items],
-            link_by_xyz=True)
+            from_geometry=True)
         click.echo(f"  DB  → {n} configuration(s) recorded")
 
     for w in result.warnings:
@@ -2938,7 +2919,7 @@ def rank_command(sources, output, window_kcal, top_n, dedup_rmsd, cluster_ref,
                   rank=it.rank, kept=it.selected, converged=it.geom_converged,
                   duplicate_of=it.duplicate_of, cluster_skeleton=it.cluster_skeleton)
              for it in result.items],
-            link_by_xyz=False)
+            from_geometry=False)
         click.echo(f"  DB  → {n} output(s) recorded")
 
     for w in result.warnings:

@@ -137,7 +137,7 @@ def test_spanish_help_tracks_the_real_options():
         if text is None:
             problems.append(f"{key}: no Spanish help")
             continue
-        own = [o for p in cmd.params if isinstance(p, click.Option)
+        own = [o for p in cmd.params if isinstance(p, click.Option) and not p.hidden
                for o in p.opts + p.secondary_opts if o.startswith("--") and o not in ("--help", "--ayuda")]
         missing = [o for o in own if not re.search(re.escape(o) + r"(?![\w-])", text)]
         unknown = set(re.findall(r"(?<![\w-])--[a-z][\w-]*", text)) - every_option - {"--help"}

@@ -217,7 +217,7 @@ CREATE TABLE IF NOT EXISTS adsorption_results (
 CREATE TABLE IF NOT EXISTS screening_results (
     id               TEXT PRIMARY KEY,
     stage            TEXT NOT NULL,          -- prescreen (xTB) | rank (DFT)
-    config_id        TEXT REFERENCES adsorption_configs(id),   -- NULL if geometry --db never ran
+    config_id        TEXT REFERENCES adsorption_configs(id),   -- NULL if the file is not from geometry
     source           TEXT NOT NULL,          -- input .xyz (prescreen) or output file (rank)
     optimized_xyz    TEXT,
     energy_hartree   REAL,

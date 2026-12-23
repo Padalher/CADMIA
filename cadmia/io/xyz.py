@@ -50,6 +50,23 @@ def comment_info(comment: str) -> dict:
     return dict(t.split("=", 1) for t in tokens if "=" in t and not t.startswith("="))
 
 
+_PLACEMENT = re.compile(r"_site(\d+)_(.+_p(-?[\d.]+)_a(-?[\d.]+))$")
+
+
+def placement_from_label(label: str) -> Optional[dict]:
+    """Site and orientation in the name `geometry` gives a configuration, or None.
+
+    The name is ``<cluster>_<probe>_site<n>_<mode>_p<polar>_a<azimuth>``. It stays with the
+    configuration through xTB (which adds ``_xtbopt``), the input and the output.
+    """
+    label = label.removesuffix("_xtbopt")
+    m = _PLACEMENT.search(label)
+    if m is None:
+        return None
+    return {"label": label, "site_atom_idx": int(m[1]), "orientation": m[2],
+            "approach_angle": float(m[3]), "azimuthal_angle": float(m[4])}
+
+
 def extxyz_columns(info: dict) -> List[tuple]:
     """The per-atom columns a ``Properties=`` value declares after species and position.
 

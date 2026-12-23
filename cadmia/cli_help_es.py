@@ -338,8 +338,8 @@ completo: energía xTB, ΔE y el motivo por el que cada configuración se conser
 descartó (lo que los .xyz supervivientes no pueden decir de las que no pasaron).
 
   --db / --no-db     Por defecto SÍ persiste. Persiste en la base de datos el destino de cada configuración en
-                     esta etapa, enlazado con la configuración de partida que registró
-                     `geometry`: energía, si convergió, de cuál resultó duplicada, su
+                     esta etapa, junto con su punto de partida (cúmulo, sonda,
+                     sitio y orientación): energía, si convergió, de cuál resultó duplicada, su
                      clase de esqueleto y si sobrevivió a la ventana.
   --db-path ARCHIVO  Ruta de la base (def.: la del propio proyecto si el directorio de
                      trabajo cae dentro de uno, si no ~/.cadmia/cadmia.db).
@@ -574,8 +574,6 @@ Opciones:
   --output, -o DIR   Directorio donde se escriben los .xyz.
   --no-table         Omite la tabla; emite solo JSON.
   --cluster TEXTO    Etiqueta del cúmulo (por defecto: nombre del .xyz).
-  --db / --no-db     Por defecto SÍ persiste. Persiste el cúmulo y las configuraciones de adsorción en la base de datos.
-  --db-path RUTA     Base de datos para --db (por defecto: la base del propio proyecto, .cadmia/cadmia.db, si el directorio de trabajo está dentro de uno; si no, ~/.cadmia/cadmia.db).
 
 Ejemplo:
   cadmia geometry --cdft cdft.json --xyz cluster.xyz --probe NH3 -o ./configs/

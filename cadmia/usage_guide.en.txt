@@ -522,7 +522,7 @@ The procedure is described as the systematic adduct generation algorithm
 Generates probe starting configurations on the top sites of the CDFT ranking:
 
     cadmia geometry --cdft cdft.json --xyz cluster.xyz \
-                    --probe NH3 -o ./configs/ --db
+                    --probe NH3 -o ./configs/
 
 Supported probes (internal catalog): H2, CO2, NH3, CO, N2, O2, H2O, each with
 sensible binding modes. You can add or redefine probes without touching code in
@@ -1731,6 +1731,11 @@ E_int, activation), stability, hpc_jobs, workflow_runs (each CLI invocation with
 --db: exact command + produced ids), files and provenance (source file, hash,
 parser, command, version, date).
 
+`geometry` does not write to the database: a configuration is recorded with its first
+result, from xTB (`prescreen`, also the ones it discards) or DFT (`analyze`). They are
+linked by cluster, probe, site and orientation, taken from the names `geometry` gives:
+keep them.
+
 With this you can always answer: from which file, command and version did this
 number come?
 
@@ -1847,7 +1852,7 @@ shell script (or a cron) on the local machine. Skeleton:
 
     # 3. Adsorption configurations
     cadmia geometry --cdft cdft.json --xyz cluster.xyz \
-                    --probe NH3 -o ./configs/ --db
+                    --probe NH3 -o ./configs/
 
     # 4. Local queue: optimize the configurations (12 cores, 3 GB/core)
     cadmia run --jobs ./configs/ --task opt --nprocs 12 --mem-o 3000 \
