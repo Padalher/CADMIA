@@ -54,9 +54,11 @@ OPT_CONVERGENCE = {
 """ORCA's default thresholds: Eh, Eh/bohr and, for the displacements, Å."""
 
 RESPONSE_GRID_LEVEL = 2
-RESPONSE_TOL = 1e-6
+RESPONSE_TOL = 1e-5
 """Grid and threshold of the coupled-perturbed equations only: against the grid of the energy and
-1e-8 the frequencies of CO2 move less than 0.05 cm⁻¹, at a tenth of the cost."""
+1e-8 the frequencies of CO2 move less than 0.05 cm⁻¹, at a tenth of the cost. With 1e-6 PySCF
+cannot converge all the displacements of a TiO2–CO2 adduct together and solves them one by one:
+eight times slower, for the same frequencies within 0.01 cm⁻¹."""
 
 TEMPERATURE_K = 298.15
 _D4_HESSIAN_STEP_BOHR = 5e-3
