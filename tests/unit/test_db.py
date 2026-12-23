@@ -18,7 +18,6 @@ from cadmia.db.repository import (
     insert_descriptors_from_cdft,
     log_run,
     persist_cdft_result,
-    upsert_molecule,
 )
 
 _TABLES = ["molecules", "calculations", "descriptors",
@@ -85,31 +84,22 @@ def xyz_file(tmp_path):
     p.write_text("3\nTi2O\nTi 0 0 0\nO 1.95 0 0\nO -1.95 0 0\n")
     return p
 
-def test_upsert_molecule_inserts(conn, xyz_file):
-    mol_id = upsert_molecule(conn, xyz_file, name="ti2o")
-    row = conn.execute("SELECT * FROM molecules WHERE id = ?", (mol_id,)).fetchone()
-    assert row["n_atoms"] == 3
-    assert row["formula"] == "O2Ti"
-
-def test_upsert_molecule_idempotent(conn, xyz_file):
-    id1 = upsert_molecule(conn, xyz_file)
-    id2 = upsert_molecule(conn, xyz_file)
-    assert id1 == id2
-    assert conn.execute("SELECT COUNT(*) FROM molecules").fetchone()[0] == 1
+def _molecule(conn):
+    return repository._upsert_geometry(conn, "ti2o", ["Ti", "O", "O"],
+                                       [(0, 0, 0), (1.95, 0, 0), (-1.95, 0, 0)])
 
 
-@pytest.mark.parametrize("output, formula", [
-    ("1tial_d4/co2.out", "CO2"), ("water_co2_pyscf/water.out", "H2O"), ("1tial_cdft/N.out", "Al2O5Ti")])
-def test_upsert_molecule_stores_the_geometry_of_an_output(conn, output, formula):
-    path = Path(__file__).parents[1] / "fixtures" / output
-    row = conn.execute("SELECT * FROM structures WHERE id = ?",
-                       (upsert_molecule(conn, path),)).fetchone()
-    assert row["formula"] == formula
-    assert len(row["xyz"].splitlines()) == row["n_atoms"] + 2
+def test_a_structure_is_recorded_once_with_its_formula(conn):
+    mol_id = _molecule(conn)
+    assert _molecule(conn) == mol_id
+    for table in ("molecules", "structures"):
+        row = conn.execute(f"SELECT * FROM {table}").fetchall()
+        assert [(r["id"], r["formula"], r["n_atoms"]) for r in row] == [(mol_id, "O2Ti", 3)]
+    assert row[0]["xyz"].startswith("3\n")
 
 
-def test_insert_and_get_calculation(conn, xyz_file):
-    mol_id = upsert_molecule(conn, xyz_file)
+def test_insert_and_get_calculation(conn):
+    mol_id = _molecule(conn)
     calc_id = insert_calculation(conn, mol_id, engine="gaussian", task="opt",
                                  output_path="/tmp/out.log", energy_au=-123.4)
     calcs = get_calculations(conn, mol_id)
@@ -132,8 +122,8 @@ def _fabricate_cdft() -> CDFTResult:
         sources={},
     )
 
-def test_insert_descriptors_from_cdft(conn, xyz_file):
-    mol_id = upsert_molecule(conn, xyz_file)
+def test_insert_descriptors_from_cdft(conn):
+    mol_id = _molecule(conn)
     calc_id = insert_calculation(conn, mol_id, "gaussian", "cdft", "/tmp/o.log")
     ids = insert_descriptors_from_cdft(conn, _fabricate_cdft(), calc_id)
     assert len(ids) == 2
@@ -173,14 +163,6 @@ def test_persist_cdft_result_idempotent_molecule(conn):
     assert conn.execute("SELECT COUNT(*) FROM molecules").fetchone()[0] == 1
     assert conn.execute("SELECT COUNT(*) FROM calculations").fetchone()[0] == 2
 
-
-def test_upsert_molecule_mirrors_structure(conn, xyz_file):
-    mol_id = upsert_molecule(conn, xyz_file, name="ti2o")
-    row = conn.execute("SELECT * FROM structures WHERE id = ?", (mol_id,)).fetchone()
-    assert row is not None
-    assert row["formula"] == "O2Ti"
-    assert row["n_atoms"] == 3
-    assert row["xyz"].startswith("3\n")
 
 def test_persist_cdft_result_writes_provenance(conn, tmp_path):
     out = tmp_path / "N.out"
@@ -255,44 +237,6 @@ def test_cli_validate_db_logs(tmp_path):
         rows = get_run_log(conn, agent="validation")
     assert len(rows) == 1
     assert rows[0]["status"] == "pass"
-
-
-_CLUSTER_XYZ = Path(__file__).resolve().parent.parent / "fixtures" / "Al2TiO5_cluster.xyz"
-
-
-def test_persist_geometry_result(tmp_path):
-    from cadmia.agents.geometry_agent import GeometryResult, AdsorptionConfig
-    cfgs = [
-        AdsorptionConfig(site_atom_idx=1, site_atom_symbol="Ti", config_index=0,
-                         orientation="eta1", probe="NH3", approach_angle=0.0,
-                         azimuthal_angle=0.0, placement_dist=2.1),
-        AdsorptionConfig(site_atom_idx=5, site_atom_symbol="Al", config_index=1,
-                         orientation="eta1", probe="NH3", approach_angle=30.0,
-                         azimuthal_angle=90.0, placement_dist=2.0),
-    ]
-    result = GeometryResult(cluster="Al2TiO5", probe="NH3", n_sites=2, configs=cfgs)
-
-    db = tmp_path / "geo.db"
-    conn = init_db(db)
-    try:
-        ids = repository.persist_geometry_result(conn, result, cluster_xyz=_CLUSTER_XYZ)
-        conn.commit()
-    finally:
-        conn.close()
-
-    assert len(ids["adsorption_ids"]) == 2
-    assert len(ids["config_ids"]) == 2
-    with get_connection(db) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM molecules").fetchone()[0] == 1
-        assert conn.execute("SELECT COUNT(*) FROM adsorption").fetchone()[0] == 2
-        cfgs = conn.execute(
-            "SELECT probe, site_atom_symbol, orientation, placement_dist_A "
-            "FROM adsorption_configs ORDER BY config_index"
-        ).fetchall()
-        assert [c["site_atom_symbol"] for c in cfgs] == ["Ti", "Al"]
-        assert cfgs[0]["orientation"] == "eta1"
-        assert cfgs[0]["placement_dist_A"] == pytest.approx(2.1)
-        assert conn.execute("SELECT COUNT(*) FROM run_log WHERE agent='geometry'").fetchone()[0] == 1
 
 
 def test_persist_calculation_result(tmp_path):
@@ -512,18 +456,93 @@ def test_cli_cdft_records_workflow_run(tmp_path):
     assert "calculation_id" in row["ids_json"]
 
 
-def test_prescreen_locates_the_config_geometry_created_instead_of_making_a_new_one(conn, tmp_path):
-    cfg_xyz = tmp_path / "H2_site1_eta1_p0_a0.xyz"
-    cfg_xyz.write_text("1\n\nTi 0 0 0\n", encoding="utf-8")
-    repository.upsert_structure(conn, structure_id="s1", xyz_text="1\nx\nTi 0 0 0\n")
-    cfg = repository.insert_adsorption_config(
-        conn, structure_id="s1", probe="H2", site_atom_idx=1,
-        orientation="eta1_p0_a0", xyz_path=str(cfg_xyz.resolve()),
-    )
+def _start(folder, *, cluster="N", atoms=(("Ti", 0.0), ("O", 1.8)), label=None):
+    """A configuration file as `geometry` writes it: the cluster first, then the probe."""
+    from cadmia.io.xyz import extxyz_block
+    folder.mkdir(parents=True, exist_ok=True)
+    label = label or f"{cluster}_CO2_site1_eta1_c_p20_a60"
+    symbols = [a for a, _ in atoms] + ["C", "O", "O"]
+    positions = [(x, 0, 0) for _, x in atoms] + [(0, 0, 2.8), (0, 1.16, 2.8), (0, -1.16, 2.8)]
+    path = folder / f"{label}.xyz"
+    path.write_text(extxyz_block(symbols, positions, {
+        "label": label, "cluster": cluster, "probe": "CO2", "site": "Ti(1)", "orient": "eta1_c",
+        "polar": "20", "azimuth": "60", "dist": "2.800", "cluster_atoms": len(atoms)}),
+        encoding="utf-8")
+    return path
 
-    found = repository.find_adsorption_config_by_xyz(conn, str(cfg_xyz))
-    assert found == cfg
-    assert conn.execute("SELECT COUNT(*) FROM adsorption_configs").fetchone()[0] == 1
+
+def test_a_configuration_is_recorded_from_its_starting_geometry(conn, tmp_path):
+    start = _start(tmp_path)
+    cfg = repository.config_from_starting_geometry(conn, start)
+    assert repository.config_from_starting_geometry(conn, start) == cfg
+    row = conn.execute("""SELECT c.*, s.formula, s.n_atoms, s.name FROM adsorption_configs c
+                          JOIN structures s ON s.id = c.structure_id""").fetchall()
+    assert len(row) == 1
+    row = row[0]
+    assert (row["probe"], row["site_atom_idx"], row["site_atom_symbol"]) == ("CO2", 1, "Ti")
+    assert (row["orientation"], row["approach_angle"], row["azimuthal_angle"]) == (
+        "eta1_c_p20_a60", 20.0, 60.0)
+    assert row["placement_dist_A"] == pytest.approx(2.8)
+    assert (row["name"], row["formula"], row["n_atoms"]) == ("N", "OTi", 2)
+
+
+def test_a_file_that_is_not_from_geometry_records_no_configuration(conn, xyz_file):
+    assert repository.config_from_starting_geometry(conn, xyz_file) is None
+    assert conn.execute("SELECT COUNT(*) FROM structures").fetchone()[0] == 0
+
+
+def test_an_adduct_finds_its_configuration_among_clusters_with_the_same_name(conn, tmp_path):
+    """Every cluster of a series can come from an N.out: their configurations share the name."""
+    big = (("Ti", 0.0), ("O", 1.8), ("O", 3.6))
+    small_cfg = repository.config_from_starting_geometry(conn, _start(tmp_path / "n1"))
+    big_cfg = repository.config_from_starting_geometry(conn, _start(tmp_path / "n2", atoms=big))
+    assert small_cfg != big_cfg
+    label = "N_CO2_site1_eta1_c_p20_a60_xtbopt"
+    for atoms, expected in ((["Ti", "O"], small_cfg), (["Ti", "O", "O"], big_cfg)):
+        assert repository.config_of_adduct(
+            conn, label, cluster_id="unused", cluster_atoms=atoms, probe="CO2") == expected
+
+
+def test_an_ambiguous_adduct_is_recorded_on_its_own_cluster(conn, tmp_path):
+    other = (("Ti", 0.0), ("O", 1.9))
+    known = {repository.config_from_starting_geometry(conn, _start(tmp_path / "a")),
+             repository.config_from_starting_geometry(conn, _start(tmp_path / "b", atoms=other))}
+    repository.upsert_structure(conn, structure_id="dft", xyz_text="2\nN\nTi 0 0 0\nO 1.7 0 0\n")
+    args = dict(cluster_id="dft", cluster_atoms=["Ti", "O"], probe="CO2")
+    cfg = repository.config_of_adduct(conn, "N_CO2_site1_eta1_c_p20_a60", **args)
+    assert cfg not in known
+    assert repository.config_of_adduct(conn, "N_CO2_site1_eta1_c_p20_a60", **args) == cfg
+
+
+def test_the_names_of_geometry_are_understood(tmp_path):
+    """Writer and reader of the names are far apart: this is what keeps them together."""
+    from cadmia.agents import geometry_agent
+    from cadmia.io.xyz import placement_from_label
+    cdft = {"cluster": "c_1", "sites": [
+        {"atom_index": 1, "atom_symbol": "Ti", "delta_f": 0.2, "rank": 1, "character": "electrophilic"}]}
+    result = geometry_agent.run(
+        cdft_json=cdft, cluster_xyz=Path(__file__).parents[1] / "fixtures" / "Al2TiO5_cluster.xyz",
+        probe="CO2", n_configs=2, polar_angles=[0, 22.5], output_dir=tmp_path, cluster_label="c_1")
+    assert result.configs
+    for c in result.configs:
+        got = placement_from_label(c.xyz_path.stem + "_xtbopt")
+        assert (got["site_atom_idx"], got["orientation"], got["approach_angle"],
+                got["azimuthal_angle"]) == (c.site_atom_idx, c.orientation, c.approach_angle,
+                                            c.azimuthal_angle)
+
+
+def test_geometry_writes_nothing_to_the_database(tmp_path):
+    from cadmia.cli import main
+    cdft = tmp_path / "cdft.json"
+    cdft.write_text('{"cluster": "t", "sites": [{"atom_index": 1, "atom_symbol": "Ti", '
+                    '"delta_f": 0.2, "rank": 1, "character": "electrophilic"}]}', encoding="utf-8")
+    db = tmp_path / "t.db"
+    res = CliRunner().invoke(main, [
+        "geometry", "--cdft", str(cdft), "--xyz",
+        str(Path(__file__).parents[1] / "fixtures" / "Al2TiO5_cluster.xyz"), "--probe", "H2",
+        "--n-configs", "1", "-o", str(tmp_path / "c"), "--db", "--db-path", str(db)])
+    assert res.exit_code == 0, res.output
+    assert not db.exists()
 
 
 def test_the_screen_records_the_skeleton_class_and_the_duplicate_it_collapsed_onto(conn):
@@ -587,9 +606,8 @@ def test_the_chain_joins_from_the_starting_geometry_to_the_final_result(conn, tm
     assert row["e_ads_kcal"] == -18.4
 
 
-def test_the_screen_still_records_when_geometry_never_persisted(conn):
-    """Losing the screen's own verdict because an earlier stage was not persisted
-    would defeat the purpose."""
+def test_the_screen_still_records_a_file_without_configuration(conn):
+    """A geometry made by hand has no known placement; its result is recorded all the same."""
     repository.upsert_screening_result(conn, stage="prescreen", source="orphan.xyz", kept=True)
     row = conn.execute("SELECT config_id, kept FROM screening_results").fetchone()
     assert row[0] is None and row[1] == 1

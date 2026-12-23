@@ -525,7 +525,7 @@ Genera configuraciones de partida de la sonda sobre los mejores sitios del
 ranking CDFT:
 
     cadmia geometry --cdft cdft.json --xyz cluster.xyz \
-                    --probe NH3 -o ./configs/ --db
+                    --probe NH3 -o ./configs/
 
 Sondas soportadas (catálogo interno): H2, CO2, NH3, CO, N2, O2, H2O. Cada sonda
 trae VARIOS modos de enlace por defecto, de modo que el muestreo no queda confinado
@@ -1815,6 +1815,11 @@ E_def, E_int, activación), stability, hpc_jobs, workflow_runs (cada
 invocación CLI con --db: comando exacto + ids producidos), files y
 provenance (archivo fuente, hash, parser, comando, versión, fecha).
 
+`geometry` no escribe en la base: una configuración se registra con su primer resultado,
+de xTB (`prescreen`, también las que descarta) o de DFT (`analyze`). El enlace se hace por
+cúmulo, sonda, sitio y orientación, que se leen de los nombres que pone `geometry`:
+consérvalos.
+
 Con esto siempre puede responderse: ¿de qué archivo, comando y versión
 salió este número?
 
@@ -1936,7 +1941,7 @@ desde un script de shell (o un cron) en la máquina local. Esqueleto:
 
     # 3. Configuraciones de adsorción
     cadmia geometry --cdft cdft.json --xyz cluster.xyz \
-                    --probe NH3 -o ./configs/ --db
+                    --probe NH3 -o ./configs/
 
     # 4. Cola local: optimizar las configuraciones (12 núcleos, 3 GB/núcleo)
     cadmia run --jobs ./configs/ --task opt --nprocs 12 --mem-o 3000 \

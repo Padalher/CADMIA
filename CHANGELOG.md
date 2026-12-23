@@ -31,8 +31,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Fixed
 - `analyze` no longer reports a CDFT discrepancy when the probe binds an atom equivalent by symmetry
   to the strongest site: sites whose Δf differ by less than 0.001 share the rank.
-- `geometry` with an engine output as the cluster stored the whole text of that output in the
-  database, with a meaningless formula; it now stores its geometry.
+- `analyze` links each result to its starting configuration by cluster, probe, site and
+  orientation. It did so by file name, which missed every survivor of `prescreen` (`_xtbopt`) and
+  could pick the configuration of another cluster with the same name.
+
+### Changed
+- **The database holds results, not candidates.** `geometry` only writes files; a configuration is
+  recorded with its first result, by `prescreen` (also the discarded ones) or `analyze`. Its `--db`
+  and `--db-path` options are accepted and ignored.
+- The screening tables store the absolute path of each source.
 
 ## [0.3.2] — 2026-12-17
 
