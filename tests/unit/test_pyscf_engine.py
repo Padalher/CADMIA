@@ -1,7 +1,8 @@
 """PySCF engine: inputs, outputs, and the state search of the open-shell SCF.
 
-The outputs in ``fixtures/water_pyscf`` were written by the engine (water, PBE0-D4/def2-SVP), so
-everything but the last test runs without PySCF.
+The outputs in ``fixtures/water_pyscf`` were written by the engine (water, PBE0-D4/def2-SVP);
+those in ``fixtures/water_co2_pyscf`` are optimizations with frequencies (water, CO2 and their
+complex in def2-SVP, CO2 in def2-TZVP). Only the tests that run the engine need PySCF.
 """
 from __future__ import annotations
 
@@ -13,16 +14,19 @@ from types import SimpleNamespace
 import pytest
 from click.testing import CliRunner
 
-from cadmia.agents import calculation_agent, cdft_agent, validation_agent
+from cadmia.agents import analysis_agent, calculation_agent, cdft_agent, validation_agent
 from cadmia.calculators import local_runner, pyscf_engine
 from cadmia.calculators.params import CalcParams
 from cadmia.cli import main
 from cadmia.io import final_energy_from_file, structure_from_file
 from cadmia.io.electronic import engine_keywords, load_electronic, parse_level_of_theory
 from cadmia.io.pyscf import RESULT_TAG, TERMINATED, read_pyscf_record
+from cadmia.io.steps import parse_steps
+from cadmia.io.vibrational import parse_vibrational
 
 WATER = Path(__file__).resolve().parents[1] / "fixtures" / "water_pyscf"
 N, ANION, CATION = (WATER / f"water_{s}.out" for s in ("N", "anion", "cation"))
+ADSORPTION = WATER.parent / "water_co2_pyscf"
 ATOMS = ["O", "H", "H"]
 POSITIONS = [[0.0, 0.0, 0.1173], [0.0, 0.7572, -0.4692], [0.0, -0.7572, -0.4692]]
 
@@ -51,7 +55,7 @@ def test_input_round_trip_and_engine_detection(tmp_path):
 
 
 @pytest.mark.parametrize("kwargs, reason", [
-    ({"task": "opt"}, "single points"),
+    ({"task": "opt_tight"}, "not available"),
     ({"functional": "wB97X-D3"}, "not available"),
     ({"dispersion": "d3bj"}, "d3bj"),
     ({"functional": "M06-2X", "dispersion": "d4"}, "no parameters"),
@@ -220,3 +224,76 @@ def test_run_command_executes_a_pyscf_batch(tmp_path, monkeypatch):
     pyscf_engine.write_pyscf_input(ATOMS, POSITIONS, CalcParams(task="sp"), tmp_path / "w.inp")
     result = calculation_agent.run_local(tmp_path / "w.inp", output_dir=tmp_path)
     assert (result.n_done, result.n_failed) == (1, 0), result.warnings
+
+
+def test_adsorption_energies_from_optimizations_with_frequencies():
+    done = CliRunner().invoke(main, [
+        "analyze", "--adduct", str(ADSORPTION / "complex.out"),
+        "--cluster", str(ADSORPTION / "water.out"), "--probe-free", str(ADSORPTION / "co2.out")])
+    assert done.exit_code == 0, done.output
+    adduct, water, co2 = (read_pyscf_record(ADSORPTION / f"{n}.out")
+                          for n in ("complex", "water", "co2"))
+    result = analysis_agent.analyze(ADSORPTION / "complex.out", ADSORPTION / "water.out",
+                                    ADSORPTION / "co2.out")
+    for value, key in ((result.e_ads_kcal, "energy_hartree"),
+                       (result.delta_h_ads_kcal, "enthalpy_hartree"),
+                       (result.delta_g_ads_kcal, "gibbs_free_energy_hartree")):
+        assert value == pytest.approx((adduct[key] - water[key] - co2[key]) * 627.5095, abs=0.01)
+    assert result.adduct_imaginary_modes == 0
+    assert result.adduct_ir_bands
+
+
+def test_steps_and_convergence_of_an_optimization(tmp_path):
+    steps = parse_steps(ADSORPTION / "complex.out")
+    final = read_pyscf_record(ADSORPTION / "complex.out")
+    assert len(steps.steps) > 1
+    assert steps.steps[-1].energy_hartree == pytest.approx(final["energy_hartree"], abs=1e-6)
+    assert abs(steps.steps[-1].forces_eh_bohr).max() < 5e-4
+    assert validation_agent.geometry_converged(ADSORPTION / "complex.out") is True
+    assert validation_agent.geometry_converged(N) is None
+    failed = _edited(tmp_path, ADSORPTION / "complex.out", geometry_converged=False)
+    assert validation_agent.run(failed).checks["geometry_optimization"].status == "fail"
+
+
+def test_co2_agrees_with_orca():
+    """PBE0-D4/def2-TZVP, optimized and with frequencies by each engine."""
+    ours, _ = load_electronic(ADSORPTION / "co2_tzvp.out")
+    orca, _ = load_electronic(WATER.parent / "1tial_d4" / "co2.out")
+    assert ours.gibbs_free_energy_hartree == pytest.approx(orca.gibbs_free_energy_hartree, abs=1e-4)
+    assert ours.enthalpy_hartree == pytest.approx(orca.enthalpy_hartree, abs=1e-4)
+    pairs = zip(parse_vibrational(ADSORPTION / "co2_tzvp.out").modes,
+                parse_vibrational(WATER.parent / "1tial_d4" / "co2.out").modes[5:])
+    for a, b in pairs:
+        assert a.frequency_cm1 == pytest.approx(b.frequency_cm1, abs=0.5)
+        assert a.ir_intensity_km_mol == pytest.approx(b.ir_intensity_km_mol, abs=1.0)
+
+
+def test_the_engine_optimizes_and_finds_the_frequencies(tmp_path):
+    for module in ("pyscf", "dftd4", "geometric"):
+        pytest.importorskip(module)
+    reference = read_pyscf_record(ADSORPTION / "water.out")
+    inp = pyscf_engine.write_pyscf_input(
+        ATOMS, POSITIONS, CalcParams(basis="def2-SVP", task="opt+freq", nprocs=1),
+        tmp_path / "w.inp")
+    ok, _ = local_runner.run_job(inp, "pyscf", tmp_path / "w.out")
+    assert ok, (tmp_path / "w.out").read_text()
+    new = read_pyscf_record(tmp_path / "w.out")
+    assert new["frequencies_cm1"] == pytest.approx(reference["frequencies_cm1"], abs=2.0)
+    assert new["gibbs_free_energy_hartree"] == pytest.approx(
+        reference["gibbs_free_energy_hartree"], abs=1e-5)
+
+
+def test_a_job_uses_the_cores_it_asked_for(tmp_path, monkeypatch):
+    """D4 and BLAS open their own threads: only the environment of the process limits them."""
+    seen = {}
+
+    def fake_popen(cmd, **kwargs):
+        seen.update(kwargs["env"])
+        return SimpleNamespace(wait=lambda timeout=None: 0, returncode=0)
+
+    monkeypatch.setattr(local_runner, "find_engine", lambda *_: Path("python"))
+    monkeypatch.setattr(local_runner.subprocess, "Popen", fake_popen)
+    inp = pyscf_engine.write_pyscf_input(ATOMS, POSITIONS, CalcParams(task="sp", nprocs=3),
+                                         tmp_path / "w.inp")
+    local_runner.run_job(inp, "pyscf", tmp_path / "w.out")
+    assert seen["OMP_NUM_THREADS"] == "3"

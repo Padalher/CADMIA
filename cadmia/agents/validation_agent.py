@@ -72,6 +72,12 @@ def _parse_multiplicity(lines: List[str]) -> Optional[int]:
 
 
 def _check_termination(lines: List[str], engine: str) -> CheckResult:
+    if engine == "pyscf":
+        if any(line.startswith(TERMINATED) for line in lines):
+            return CheckResult("pass", "Normal termination (PySCF).")
+        error = next((line for line in reversed(lines) if line.startswith("ERROR: ")), "")
+        return CheckResult("fail", error or "No PySCF termination marker found — file may be "
+                                            "incomplete or truncated.")
     if engine == "gaussian":
         for line in reversed(lines):
             if "Normal termination" in line:
@@ -179,6 +185,10 @@ def _check_frequencies(lines: List[str], engine: str) -> CheckResult:
                 if m:
                     freqs.append(float(m.group(1)))
 
+    return _evaluate_frequencies(freqs)
+
+
+def _evaluate_frequencies(freqs: List[float]) -> CheckResult:
     if not freqs:
         return CheckResult("skip", "No frequency data in file (SP or non-freq calculation).")
 
@@ -301,21 +311,20 @@ def _check_bsse(lines: List[str], engine: str) -> CheckResult:
 
 def _pyscf_checks(path: Path, lines: List[str]) -> Dict[str, CheckResult]:
     """The checks of a PySCF engine output, read from its result record."""
-    ended = any(line.startswith(TERMINATED) for line in lines)
-    error = next((line for line in reversed(lines) if line.startswith("ERROR: ")), "")
-    checks = {
-        "termination": CheckResult("pass", "Normal termination (PySCF).") if ended
-        else CheckResult("fail", error or "No PySCF termination marker found — file may be "
-                                          "incomplete or truncated."),
-        "geometry_optimization": CheckResult("skip", "No geometry optimization in file (single point)."),
-        "frequencies": CheckResult("skip", "No frequency data in file (SP or non-freq calculation)."),
-    }
+    termination = _check_termination(lines, "pyscf")
     try:
         record = read_pyscf_record(path)
     except ValueError as exc:
-        return {**checks, "scf_convergence": CheckResult("warning", str(exc)),
-                "spin_contamination": CheckResult("skip", "No result to read ⟨S²⟩ from."),
-                "geometry_sanity": CheckResult("skip", "No result to read the geometry from.")}
+        no_result = CheckResult("skip", "The output holds no result to check.")
+        return {"termination": termination, "scf_convergence": CheckResult("warning", str(exc)),
+                "spin_contamination": no_result, "geometry_optimization": no_result,
+                "frequencies": no_result, "geometry_sanity": no_result}
+    converged = record.get("geometry_converged")
+    geometry = (
+        CheckResult("skip", "No geometry optimization in file (single point).") if converged is None
+        else CheckResult("pass", "Geometry optimization converged.") if converged
+        else CheckResult("fail", "Geometry optimization did not converge — the final geometry is "
+                                 "not a stationary point."))
     if not record["converged"]:
         scf = CheckResult("fail", "SCF did not converge (PySCF).")
     elif record.get("stable") is False:
@@ -328,7 +337,9 @@ def _pyscf_checks(path: Path, lines: List[str]) -> Dict[str, CheckResult]:
     mult, s2 = int(record["multiplicity"]), record.get("spin_sq")
     spin = (CheckResult("pass", "Closed-shell singlet — no spin contamination.") if s2 is None
             else _evaluate_spin(s2, expected_spin_sq(mult), mult))
-    return {**checks, "scf_convergence": scf, "spin_contamination": spin,
+    return {"termination": termination, "scf_convergence": scf, "spin_contamination": spin,
+            "geometry_optimization": geometry,
+            "frequencies": _evaluate_frequencies(record.get("frequencies_cm1") or []),
             "geometry_sanity": _check_geometry_sanity(path, "pyscf")}
 
 
@@ -409,7 +420,7 @@ def geometry_converged(filepath: "str | Path", engine: Optional[str] = None) -> 
     path = Path(filepath)
     detected = engine or _detect_engine(path)
     if detected == "pyscf":
-        return None
+        return read_pyscf_record(path).get("geometry_converged")
     result = _check_geometry_optimization(_read_lines(path), detected)
     if result.status == "skip":
         return None

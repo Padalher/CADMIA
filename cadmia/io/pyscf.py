@@ -17,6 +17,9 @@ BANNER = "CADMIA PySCF engine"
 RESULT_TAG = "CADMIA-PYSCF-RESULT "
 TERMINATED = "CADMIA PySCF engine terminated normally"
 
+_THERMOCHEMISTRY = ("frequencies_cm1", "zpe_correction_hartree", "enthalpy_hartree",
+                    "entropy_term_hartree", "gibbs_free_energy_hartree", "temperature_kelvin",
+                    "entropy_scheme", "rotational_symmetry_number")
 _REQUIRED = ("atoms", "positions_angstrom", "charge", "multiplicity", "functional", "basis",
              "dispersion", "converged", "energy_hartree", "alpha_eigenvalues_ev", "n_alpha",
              "n_beta", "charges")
@@ -63,6 +66,7 @@ def parse_pyscf_geometry(path: "str | Path") -> Structure:
         charge=int(record["charge"]),
         multiplicity=int(record["multiplicity"]),
         energy=record["energy_hartree"],
+        point_group=record.get("point_group"),
     )
 
 
@@ -71,7 +75,7 @@ def parse_pyscf_electronic(
     structure: Optional[Structure] = None,
     prefer_hirshfeld: bool = True,
 ) -> ElectronicState:
-    """Energy, orbitals, charges, dipole and ⟨S²⟩ of a PySCF engine output.
+    """Energy, orbitals, charges, dipole, ⟨S²⟩ and thermochemistry of a PySCF engine output.
 
     An SCF that did not converge raises ``ValueError``: its numbers are not a result.
     """
@@ -109,4 +113,5 @@ def parse_pyscf_electronic(
         lumo_alpha_ev=lumo_a,
         homo_beta_ev=homo_b,
         lumo_beta_ev=lumo_b,
+        **{key: record.get(key) for key in _THERMOCHEMISTRY},
     )
