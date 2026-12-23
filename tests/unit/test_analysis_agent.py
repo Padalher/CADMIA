@@ -215,14 +215,15 @@ def test_cdft_nucleophilic_site_is_coherent(tmp_path):
 
 @pytest.mark.filterwarnings(
     "ignore:Found .* but no metal-ligand bonds:UserWarning")
-def test_cdft_discrepancy(tmp_path):
+@pytest.mark.parametrize("delta_f, rank, agrees", [(-0.05, 2, False), (-0.19998, 1, True)])
+def test_cdft_rank_ties_equivalent_sites(tmp_path, delta_f, rank, agrees):
     cluster = tmp_path / "c.out"
     h2 = tmp_path / "h2.out"
     adduct = tmp_path / "a.out"
     cdft = {"sites": [
         {"atom_index": 1, "atom_symbol": "Ti", "rank": 1, "character": "electrophilic", "delta_f": 0.30},
         {"atom_index": 2, "atom_symbol": "O", "rank": 2, "character": "nucleophilic", "delta_f": -0.20},
-        {"atom_index": 3, "atom_symbol": "O", "rank": 3, "character": "nucleophilic", "delta_f": -0.05},
+        {"atom_index": 3, "atom_symbol": "O", "rank": 3, "character": "nucleophilic", "delta_f": delta_f},
     ]}
     _gauss(cluster, [("Ti", 0, 0, 0), ("O", 3.0, 0, 0), ("O", 6.0, 0, 0)], -100.0)
     _gauss(h2, [("H", 0, 0, 0), ("H", 0.74, 0, 0)], -1.17)
@@ -231,9 +232,9 @@ def test_cdft_discrepancy(tmp_path):
     r = analyze(adduct, cluster, h2, cdft_json=cdft)
     assert r.site_atom_index == 3
     assert r.cdft_site_character == "nucleophilic"
-    assert r.cdft_site_rank == 2
-    assert r.cdft_agreement is False
-    assert any("character" in w.lower() for w in r.warnings)
+    assert r.cdft_site_rank == rank
+    assert r.cdft_agreement is agrees
+    assert any("strongest of its character" in w for w in r.warnings) is not agrees
 
 
 @pytest.mark.filterwarnings(

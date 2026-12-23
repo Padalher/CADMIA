@@ -23,6 +23,12 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
   from each output, as the engine printed them (`pbe0`, `def2tzvp`, `d4`); before, only `import`
   stored them, and only when given as options. `--functional`, `--basis` and `--dispersion` of
   `import` still record another value instead. The core `Calculation` type has a `solvent` field.
+- **Live section in the quick-start notebook.** Section 10 goes from a hand-written geometry to the
+  adsorption free energy of CO₂ on TiO₂ in the Colab session, with PySCF and xTB and no licence.
+
+### Fixed
+- `analyze` no longer reports a CDFT discrepancy when the probe binds an atom equivalent by symmetry
+  to the strongest site: sites whose Δf differ by less than 0.001 share the rank.
 
 ## [0.3.2] — 2026-12-17
 

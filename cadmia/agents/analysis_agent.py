@@ -28,6 +28,8 @@ from cadmia.utils.geometry import kabsch_deviations
 _BOND_CUTOFF = 1.3
 _ACTIVATION_PCT = 5.0
 _LINEAR_DEG = 175.0
+_DELTA_F_TIE = 1e-3
+"""Δf (e) below which two sites tie: atoms equivalent by symmetry differ by numerical noise."""
 _ACTIVATION_BEND_DEG = 10.0
 
 
@@ -567,13 +569,10 @@ def analyze(
                 character = match.get("character")
                 result.cdft_site_character = character
                 if character in ("nucleophilic", "electrophilic"):
-                    peers = sorted(
-                        (s for s in sites if s.get("character") == character
-                         and s.get("delta_f") is not None),
-                        key=lambda s: abs(s["delta_f"]), reverse=True,
-                    )
-                    char_rank = next((r for r, s in enumerate(peers, start=1)
-                                      if s.get("atom_index") == result.site_atom_index), None)
+                    own = match.get("delta_f")
+                    char_rank = None if own is None else 1 + sum(
+                        abs(s["delta_f"]) > abs(own) + _DELTA_F_TIE for s in sites
+                        if s.get("character") == character and s.get("delta_f") is not None)
                 else:
                     char_rank = None
                 role = {"nucleophilic": "donor", "electrophilic": "acceptor"}.get(character, character)
